@@ -1,8 +1,8 @@
 import axios from 'axios'
 
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL ?? 'http://localhost:8080',
-  headers: { 'Content-Type': 'application/json' },
+  baseURL: process.env.EXPO_PUBLIC_API_URL?.trim() || 'http://localhost:8080',
+  timeout: 15_000,
 })
 
 export default api

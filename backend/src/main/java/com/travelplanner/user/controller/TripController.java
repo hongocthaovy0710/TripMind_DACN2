@@ -1,0 +1,119 @@
+package com.travelplanner.user.controller;
+
+import com.travelplanner.user.dto.request.TripRequests.*;
+import com.travelplanner.user.dto.response.CatalogResponses.Page;
+import com.travelplanner.user.dto.response.TripResponses.*;
+import com.travelplanner.user.service.TripService;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.web.bind.annotation.*;
+
+import java.util.List;
+import java.util.UUID;
+
+@RestController
+@RequestMapping("/api/v1/trips")
+public class TripController {
+    private final TripService trips;
+    public TripController(TripService trips) { this.trips = trips; }
+
+    @GetMapping
+    public Page<Summary> list(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue="") String q,
+            @RequestParam(defaultValue="ACTIVE") String filter, @RequestParam(defaultValue="updated") String sort,
+            @RequestParam(defaultValue="0") int page, @RequestParam(defaultValue="12") int size) {
+        return trips.list(owner(jwt),q,filter,sort,page,size);
+    }
+
+    @PostMapping
+    @ResponseStatus(HttpStatus.CREATED)
+    public Details create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody TripInput input) { return trips.create(owner(jwt),input); }
+
+    @GetMapping("/{id}")
+    public Details get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return trips.get(owner(jwt),id); }
+
+    @PatchMapping("/{id}")
+    public Details update(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody TripInput input) {
+        return trips.update(owner(jwt),id,input);
+    }
+
+    @PatchMapping("/{id}/status")
+    public Details status(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody StatusChange input) {
+        return trips.status(owner(jwt),id,input.status());
+    }
+
+    @PutMapping("/{id}/archive")
+    public Details archive(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody ArchiveChange input) {
+        return trips.archive(owner(jwt),id,input.archived());
+    }
+
+    @DeleteMapping("/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { trips.delete(owner(jwt),id); }
+
+    @PutMapping("/{id}/destinations")
+    public Details destinations(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody Destinations input) {
+        return trips.destinations(owner(jwt),id,input);
+    }
+
+    @GetMapping("/{id}/days")
+    public List<Day> days(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return trips.get(owner(jwt),id).days(); }
+
+    @PatchMapping("/{id}/days/{dayId}")
+    public Details day(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID dayId,
+                       @Valid @RequestBody DayChange input) { return trips.day(owner(jwt),id,dayId,input); }
+
+    @PostMapping("/{id}/days/{dayId}/activities")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Details addActivity(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID dayId,
+                               @Valid @RequestBody ActivityInput input) { return trips.activity(owner(jwt),id,dayId,null,input); }
+
+    @PatchMapping("/{id}/days/{dayId}/activities/{activityId}")
+    public Details updateActivity(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID dayId,
+                                  @PathVariable UUID activityId, @Valid @RequestBody ActivityInput input) {
+        return trips.activity(owner(jwt),id,dayId,activityId,input);
+    }
+
+    @DeleteMapping("/{id}/days/{dayId}/activities/{activityId}")
+    public Details deleteActivity(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID dayId,
+                                  @PathVariable UUID activityId) { return trips.removeActivity(owner(jwt),id,dayId,activityId); }
+
+    @PutMapping("/{id}/days/{dayId}/activity-order")
+    public Details order(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID dayId,
+                         @Valid @RequestBody ActivityOrder input) { return trips.order(owner(jwt),id,dayId,input.activityIds()); }
+
+    @PutMapping("/{id}/days/{dayId}/activities/{activityId}/day")
+    public Details moveActivity(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID dayId,
+                                @PathVariable UUID activityId, @Valid @RequestBody ActivityMove input) {
+        return trips.moveActivity(owner(jwt),id,dayId,activityId,input.dayId());
+    }
+
+    @GetMapping("/{id}/companions")
+    public List<Companion> companions(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return trips.get(owner(jwt),id).companions(); }
+
+    @PostMapping("/{id}/companions")
+    public Details addCompanion(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody CompanionInput input) {
+        return trips.addCompanion(owner(jwt),id,input.name());
+    }
+
+    @DeleteMapping("/{id}/companions/{position}")
+    public Details removeCompanion(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable int position) {
+        return trips.removeCompanion(owner(jwt),id,position);
+    }
+
+    @GetMapping("/{id}/saved-places")
+    public List<SavedPlace> savedPlaces(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return trips.get(owner(jwt),id).savedPlaces(); }
+
+    @PostMapping("/{id}/saved-places")
+    public Details savePlace(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody AddPlace input) {
+        return trips.addPlace(owner(jwt),id,input);
+    }
+
+    @DeleteMapping("/{id}/saved-places/{placeId}")
+    public Details removePlace(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID placeId) {
+        return trips.unsavePlace(owner(jwt),id,placeId);
+    }
+
+    private static UUID owner(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }
+}

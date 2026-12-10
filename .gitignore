@@ -5,10 +5,13 @@ target/
 *.jar
 *.war
 hs_err_pid*
+*.log
 
-# Node / Vite
+# Node / Expo
 node_modules/
+.expo/
 dist/
+web-build/
 *.local
 *.tsbuildinfo
 npm-debug.log*

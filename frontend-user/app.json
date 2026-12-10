@@ -1,0 +1,23 @@
+{
+  "expo": {
+    "name": "TripMind",
+    "slug": "tripmind-user",
+    "version": "0.0.1",
+    "scheme": "tripmind",
+    "platforms": [
+      "web",
+      "android",
+      "ios"
+    ],
+    "plugins": [
+      "expo-router",
+      "expo-secure-store",
+      "expo-font",
+      "expo-image"
+    ],
+    "web": {
+      "bundler": "metro",
+      "output": "single"
+    }
+  }
+}
