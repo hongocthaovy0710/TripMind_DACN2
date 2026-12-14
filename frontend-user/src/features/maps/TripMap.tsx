@@ -46,10 +46,11 @@ export function TripMap({ trip }: { trip: TripDetail }) {
     retry={map.status === 'error' && !map.missing ? map.retry : undefined} />
   const preferred = trip.transportMode
   const mode = preferred && preferred in modes ? preferred as RouteMode : 'CAR'
-  return <TripMapContents key={id + ':' + version + ':' + map.data.version} data={map.data} preferredMode={mode} reload={map.retry} />
+  return <TripMapContents key={id + ':' + version + ':' + map.data.version} data={map.data} trip={trip}
+    preferredMode={mode} reload={map.retry} />
 }
 
-function TripMapContents({ data, preferredMode, reload }: { data: TripMapData; preferredMode: RouteMode; reload: () => void }) {
+function TripMapContents({ data, trip, preferredMode, reload }: { data: TripMapData; trip: TripDetail; preferredMode: RouteMode; reload: () => void }) {
   const { width } = useWindowDimensions()
   const split = width >= 1024
   const [dayId, setDayId] = useState(all)
@@ -84,6 +85,22 @@ function TripMapContents({ data, preferredMode, reload }: { data: TripMapData; p
   const selectedStop = data.days.flatMap(item => item.stops).find(stop => stop.id === selected)
   const selectedSaved = data.savedPlaces.find(point => 'saved:' + point.id === selected)
   const regionNames = data.destinations.map(region => region.name).join(' · ')
+  const fallbackStop = data.days.flatMap(item => item.stops).find(stop => coordinate(stop.latitude, stop.longitude))
+  const routeParts = (trip.trip.destinations ?? regionNames).split(',').map(part => part.trim()).filter(Boolean)
+  const fallbackPosition = fallbackStop ? coordinate(fallbackStop.latitude, fallbackStop.longitude) ?? undefined : undefined
+  const mapFallback = {
+    destination: {
+      id: data.destinations[0]?.id,
+      name: fallbackStop?.placeName || data.destinations[0]?.name || routeParts[0] || regionNames,
+      region: regionNames || null,
+      country: routeParts.length > 1 ? routeParts[routeParts.length - 1] : null,
+      latitude: fallbackStop?.latitude,
+      longitude: fallbackStop?.longitude,
+    },
+    preferredUrl: trip.trip.coverUrl ?? trip.days.flatMap(item => item.activities).find(activity => activity.imageUrl)?.imageUrl
+      ?? trip.savedPlaces.find(point => point.imageUrl)?.imageUrl,
+    position: fallbackPosition,
+  }
   const stops = day?.stops.filter(stop => stop.status !== 'SKIPPED') ?? []
   const routable = stops.some((stop, i) => i > 0 && coordinate(stops[i - 1].latitude, stops[i - 1].longitude)
     && coordinate(stop.latitude, stop.longitude))
@@ -139,7 +156,7 @@ function TripMapContents({ data, preferredMode, reload }: { data: TripMapData; p
     <View style={[styles.layout, split && !expanded && styles.split]}>
       <View style={[styles.stack, styles.mapColumn]}>
         <MapCanvas points={points} line={route?.geometry} selected={selected} select={setSelected}
-          scope={data.version + ':' + dayId + ':' + showSaved} height={expanded ? 610 : split ? 545 : 355} />
+          scope={data.version + ':' + dayId + ':' + showSaved} height={expanded ? 610 : split ? 545 : 355} fallback={mapFallback} />
         <View style={[styles.row, styles.legend]}>
           <Text style={styles.caption}>● Hoạt động</Text><Text style={styles.caption}>◆ Địa điểm đã lưu</Text>
           {day && <Chip active={showSaved} label={showSaved ? 'Ẩn điểm đã lưu' : 'Hiện điểm đã lưu'} press={() => {

@@ -161,7 +161,7 @@ const styles = StyleSheet.create({
   heroCopy: { position: 'relative', zIndex: 1, padding: space.xxl, gap: space.md },
   heroBrand: { color: colors.highlight, fontSize: 22, fontWeight: '800', letterSpacing: -0.7 },
   heroTitle: { fontSize: 48, lineHeight: 54, color: colors.paper, fontWeight: '700', letterSpacing: -1.8 },
-  heroAccent: { fontStyle: 'italic', color: colors.cream },
+  heroAccent: { color: colors.cream, fontWeight: '700' },
   heroBody: { color: colors.softWhite, fontSize: typography.copy, lineHeight: 24, maxWidth: 270 },
   imageNote: { position: 'absolute', bottom: space.md, left: space.xxl, color: colors.paper, backgroundColor: colors.footerInk,
     fontSize: typography.small, paddingHorizontal: space.sm, paddingVertical: space.xs, borderRadius: 4 },

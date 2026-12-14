@@ -100,12 +100,17 @@ public class TripDataRepository {
                 SELECT a.*, COALESCE(p.name, x.name) AS place_name,
                     COALESCE(p.latitude, x.latitude) AS latitude,
                     COALESCE(p.longitude, x.longitude) AS longitude,
+                    image.url AS image_url, image.alt_text AS image_alt,
                     EXISTS(SELECT 1 FROM tripmind.itinerary_activities b
                        WHERE b.trip_day_id=a.trip_day_id AND b.id<>a.id
                          AND b.status<>'SKIPPED' AND a.status<>'SKIPPED'
                          AND a.starts_at<b.ends_at AND b.starts_at<a.ends_at) AS overlaps
                 FROM tripmind.itinerary_activities a LEFT JOIN tripmind.places p ON p.id=a.place_id
                 LEFT JOIN tripmind.trip_external_places x ON x.id=a.external_place_id
+                LEFT JOIN LATERAL (
+                    SELECT i.url, i.alt_text FROM tripmind.place_images i
+                    WHERE i.place_id=p.id ORDER BY i.position, i.id LIMIT 1
+                ) image ON true
                 WHERE a.trip_id=:id ORDER BY a.trip_day_id, a.position
                 """).param("id",id).query((r,n) -> Map.entry(uuid(r,"trip_day_id"), activity(r))).list()
                 .forEach(entry -> days.get(entry.getKey()).activities().add(entry.getValue()));
@@ -159,7 +164,8 @@ public class TripDataRepository {
                 r.getObject("duration_minutes",Integer.class), r.getObject("travel_minutes",Integer.class),
                 r.getString("transport_mode"), money(r.getBigDecimal("estimated_cost")), r.getString("currency_code"),
                 r.getString("notes"), r.getString("status"), r.getBoolean("overlaps"),
-                r.getObject("latitude",Double.class), r.getObject("longitude",Double.class));
+                r.getObject("latitude",Double.class), r.getObject("longitude",Double.class),
+                r.getString("image_url"), r.getString("image_alt"));
     }
 
     private static UUID uuid(ResultSet r, String name) throws SQLException {

@@ -1,3 +1,3 @@
-import { UpcomingPage } from '../../../pages/ModulePages'
+import { WeatherPage } from '../../../features/weather/WeatherPage'
 
-export default function Screen() { return <UpcomingPage name="weather" /> }
+export default function Screen() { return <WeatherPage /> }

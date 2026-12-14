@@ -1,11 +1,13 @@
 import { Image } from 'expo-image'
+import { LinearGradient } from 'expo-linear-gradient'
 import { Link, useLocalSearchParams, useRouter } from 'expo-router'
-import { ArrowUpRight, ChevronDown, Compass, MapPin, Search, X } from 'lucide-react-native'
+import { ArrowUpRight, ChevronDown, Compass, Search, X } from 'lucide-react-native'
 import { useCallback, useEffect, useState } from 'react'
 import { Keyboard, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { AppIcon, Control, ResponsiveContainer } from '../components/TripUI'
-import { Text, TextInput } from '../components/Typography'
+import { Text, TextInput, brandFont, useBrandFonts } from '../components/Typography'
 import { CatalogMessage, EditorialLink, PlaceStory } from '../features/catalog/EditorialUI'
+import { DestinationImage } from '../features/catalog/DestinationImage'
 import { useCatalogResource } from '../features/catalog/useCatalogResource'
 import { GeoapifyAttribution } from '../features/catalog/PlaceDetails'
 import { ExploreResultsMap } from '../features/maps/ExploreResultsMap'
@@ -13,7 +15,6 @@ import { destinationService, externalPlaceService, type ExternalPlace, type Plac
 import { colors, editorial, fontWeight, space } from '../theme'
 
 const bannerImage = require('../assets/catalog/trang-an.jpg')
-const PAGE_SIZE = 9
 const sortOptions = [
   { id: 'relevance', name: 'Phù hợp nhất' },
   { id: 'featured', name: 'Nổi bật' },
@@ -36,14 +37,18 @@ export function ExplorePage() {
   const [externalQuery, setExternalQuery] = useState<{ q: string; area?: string; category?: string } | null>(null)
   const [mapView, setMapView] = useState<'tripmind' | 'geoapify' | null>(null)
   const { width } = useWindowDimensions()
+  const fontsReady = useBrandFonts()
   const compact = width < 720
-  const columns = width >= 1420 ? 4 : width >= 1024 ? 3 : width >= 620 ? 2 : 1
+  const columns = width >= 1680 ? 5 : width >= 1280 ? 4 : width >= 960 ? 3 : width >= 620 ? 2 : 1
+  const pageSize = columns * 4
 
   useEffect(() => {
     setDraft(term)
     setPage(0)
-    setExternalQuery(null)
+    setMapView(null)
+    setExternalQuery(term.length >= 2 ? { q: term } : null)
   }, [term])
+  useEffect(() => { setPage(0) }, [pageSize])
   useEffect(() => {
     if (!suggestionsEnabled || draft.trim().length < 3) return
     const timer = setTimeout(() => setSuggestionTerm(draft.trim()), 650)
@@ -51,8 +56,8 @@ export function ExplorePage() {
   }, [draft, suggestionsEnabled])
 
   const loadResults = useCallback((signal: AbortSignal) => destinationService.search({
-    q: term, page, size: PAGE_SIZE, categoryId, regionId, month, sort,
-  }, signal), [term, page, categoryId, regionId, month, sort])
+    q: term, page, size: pageSize, categoryId, regionId, month, sort,
+  }, signal), [term, page, pageSize, categoryId, regionId, month, sort])
   const result = useCatalogResource(loadResults)
   const filters = useCatalogResource(destinationService.filters)
   const metadata = filters.status === 'ready' ? filters.data : null
@@ -68,9 +73,11 @@ export function ExplorePage() {
     Keyboard.dismiss()
     setSuggestionsEnabled(false)
     setPage(0)
-    setExternalQuery(null)
-    setDraft(value.trim())
-    router.setParams({ q: value.trim() })
+    setMapView(null)
+    const next = value.trim().slice(0, 120)
+    setDraft(next)
+    if (next === term) setExternalQuery(next.length >= 2 ? { q: next, area: region?.name } : null)
+    router.setParams({ q: next })
   }
 
   function reset() {
@@ -90,19 +97,26 @@ export function ExplorePage() {
     setExternalQuery({ q, area: region?.name, category: externalCategory })
   }
 
-  return <ResponsiveContainer style={[styles.page, compact && styles.pageCompact]}>
+  return <View style={styles.pageRoot}>
     <View style={[styles.banner, compact && styles.bannerCompact]}>
-      <View style={[styles.bannerCopy, compact && styles.bannerCopyCompact]}>
-        <Text accessibilityRole="header" style={[styles.headline, { fontSize: width < 420 ? 34 : width < 850 ? 43 : 58 }]}>
-          Khám phá những{'\n'}<Text style={styles.serif}>chân trời mới.</Text>
-        </Text>
-        <Text style={styles.copy}>Tìm điểm đến ở Việt Nam theo khu vực, sở thích và thời điểm bạn muốn đi.</Text>
-        <EditorialLink href="/photo-credits" label="Nguồn ảnh Tràng An" />
-      </View>
-      <Image source={bannerImage} contentFit="cover" style={[styles.bannerImage, compact && styles.bannerImageCompact]}
+      <Image source={bannerImage} contentFit="cover" style={StyleSheet.absoluteFill}
         accessibilityLabel="Phong cảnh Tràng An, Ninh Bình" />
+      <LinearGradient pointerEvents="none" colors={['#102B355E', '#102B3528', '#102B35A8']} locations={[0, 0.55, 1]}
+        start={{ x: 0.5, y: 0 }} end={{ x: 0.5, y: 1 }} style={StyleSheet.absoluteFill} />
+      <ResponsiveContainer style={styles.bannerInner}>
+        <View style={[styles.bannerCopy, compact && styles.bannerCopyCompact]}>
+          <Text style={styles.bannerEyebrow}>TRIPMIND · EXPLORE</Text>
+          <Text accessibilityRole="header" style={[styles.headline, { fontSize: width < 420 ? 36 : width < 850 ? 48 : 66,
+            fontFamily: fontsReady ? brandFont.display : undefined }]}>
+            Khám phá thế giới{ '\n' }<Text style={[styles.headlineAccent, { fontFamily: fontsReady ? brandFont.display : undefined }]}>theo cách của bạn.</Text>
+          </Text>
+          <Text style={styles.bannerDescription}>Tìm kiếm thành phố, quốc gia và điểm đến từ danh mục TripMind cùng dữ liệu địa điểm toàn cầu.</Text>
+          <EditorialLink href="/photo-credits" label="Nguồn ảnh Tràng An" light />
+        </View>
+      </ResponsiveContainer>
     </View>
 
+    <ResponsiveContainer style={[styles.page, compact && styles.pageCompact]}>
     <View style={styles.tools}>
       <View style={[styles.search, width < 390 && styles.searchCompact]}>
         <View style={styles.field}>
@@ -196,7 +210,7 @@ export function ExplorePage() {
       <View style={styles.sectionHeader}>
         <View style={styles.sectionText}>
           <Text accessibilityRole="header" style={styles.heading}>Tìm thêm địa điểm</Text>
-          <Text style={styles.copy}>Tìm theo tên hoặc khám phá địa điểm quanh khu vực đã chọn với Geoapify.</Text>
+          <Text style={styles.copy}>Kết quả TripMind ở trên là danh mục chọn lọc. Dùng tìm kiếm toàn cầu bên dưới để tra thêm địa điểm theo tên hoặc khu vực.</Text>
         </View>
         <Control accessibilityRole="button" accessibilityState={{ disabled: draft.trim().length < 2 && !region }}
           disabled={draft.trim().length < 2 && !region}
@@ -223,7 +237,8 @@ export function ExplorePage() {
         <GeoapifyAttribution />
       </>}
     </View>
-  </ResponsiveContainer>
+    </ResponsiveContainer>
+  </View>
 }
 
 function ExploreChip({ label, active, expanded, onPress }: { label: string; active?: boolean; expanded?: boolean; onPress: () => void }) {
@@ -235,9 +250,12 @@ function ExploreChip({ label, active, expanded, onPress }: { label: string; acti
 }
 
 function ExternalCard({ place }: { place: ExternalPlace }) {
+  const addressParts = place.address?.split(',').map(part => part.trim()).filter(Boolean) ?? []
   return <Link href={{ pathname: '/destinations/external/[provider]/[externalId]', params: { provider: place.provider, externalId: place.externalId } }} asChild>
     <Control accessibilityRole="link" accessibilityLabel={'Xem ' + place.name} style={styles.externalCard}>
-      <View style={styles.placeholder}><AppIcon icon={MapPin} size={28} /><Text style={styles.small}>Chưa có ảnh</Text></View>
+      <DestinationImage destination={{ id: place.externalId, name: place.name, region: place.region || place.address,
+        country: addressParts.at(-1), latitude: place.latitude, longitude: place.longitude }} alt={`Ảnh ${place.name}`}
+        style={styles.placeholder} />
       <View style={styles.externalCopy}>
         <Text style={styles.small}>Geoapify{place.region && place.region !== place.name ? ' · ' + place.region : ''}</Text>
         <View style={styles.externalTitleRow}><Text style={styles.externalTitle}>{place.name}</Text><AppIcon icon={ArrowUpRight} size={18} /></View>
@@ -248,16 +266,18 @@ function ExternalCard({ place }: { place: ExternalPlace }) {
 }
 
 const styles = StyleSheet.create({
-  page: { paddingVertical: space.xl, gap: space.xl },
-  pageCompact: { paddingVertical: space.lg, gap: space.lg },
-  banner: { flexDirection: 'row', backgroundColor: colors.tint, overflow: 'hidden', minHeight: 276, borderRadius: 5 },
-  bannerCompact: { flexDirection: 'column' },
-  bannerCopy: { flex: 1, justifyContent: 'center', minWidth: 0, padding: space.lg, gap: space.md },
-  bannerCopyCompact: { padding: space.md, gap: space.sm },
-  bannerImage: { width: '43%', minHeight: 276 },
-  bannerImageCompact: { width: '100%', minHeight: 0, height: 138 },
-  headline: { color: editorial.forest, fontWeight: fontWeight.heavy, letterSpacing: -0.9 },
-  serif: { fontStyle: 'italic', fontWeight: '400' },
+  pageRoot: { flex: 1, backgroundColor: editorial.ivory },
+  page: { paddingTop: space.xl, paddingBottom: space.xl, gap: space.xl },
+  pageCompact: { paddingTop: space.lg, paddingBottom: space.lg, gap: space.lg },
+  banner: { position: 'relative', justifyContent: 'center', backgroundColor: colors.dark, overflow: 'hidden', minHeight: 440 },
+  bannerCompact: { minHeight: 360 },
+  bannerInner: { flex: 1, justifyContent: 'center' },
+  bannerCopy: { flex: 1, justifyContent: 'center', minWidth: 0, maxWidth: 850, paddingVertical: 70, gap: space.md, zIndex: 1 },
+  bannerCopyCompact: { paddingVertical: 48, gap: space.sm },
+  bannerEyebrow: { color: colors.accent, fontSize: 12, letterSpacing: 2, fontWeight: fontWeight.bold },
+  bannerDescription: { maxWidth: 630, color: '#FFFFFFE8', fontSize: 17, lineHeight: 27 },
+  headline: { color: '#FFFFFF', fontWeight: '400', letterSpacing: -0.5 },
+  headlineAccent: { color: colors.accent },
   copy: { color: editorial.ink, fontSize: 14, lineHeight: 22, flexShrink: 1 },
   small: { color: editorial.forest, fontSize: 13, fontWeight: fontWeight.semibold, flexShrink: 1 },
   tools: { gap: space.sm },

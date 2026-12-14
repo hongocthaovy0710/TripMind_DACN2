@@ -100,7 +100,7 @@ class GeminiAiProviderTest {
 
     private AiProvider.Input input() {
         return new AiProvider.Input(1, Style.BALANCED, Mode.WALK, 1, null, List.of(),
-                List.of(new AiProvider.Place(1, "Điểm kiểm thử", "Văn hóa", 60)), List.of());
+                List.of(new AiProvider.Place(1, "Điểm kiểm thử", "Văn hóa", 60, 16.0, 108.0)));
     }
 
     private String envelope(String text) {

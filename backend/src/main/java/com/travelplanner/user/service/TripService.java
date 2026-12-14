@@ -32,14 +32,16 @@ public class TripService {
     private final EditorialCatalogRepository catalog;
     private final PlaceProvider provider;
     private final ObjectMapper json;
+    private final EmailOutboxService emailOutbox;
 
     public TripService(TripDataRepository data, TripRepository ownership, EditorialCatalogRepository catalog,
-                       PlaceProvider provider, ObjectMapper json) {
+                       PlaceProvider provider, ObjectMapper json, EmailOutboxService emailOutbox) {
         this.data = data;
         this.ownership = ownership;
         this.catalog = catalog;
         this.provider = provider;
         this.json = json;
+        this.emailOutbox=emailOutbox;
     }
 
     @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
@@ -160,6 +162,7 @@ public class TripService {
         replaceRegions(id,regions);
         replaceInterests(id,input.interestIds());
         replaceCompanions(id,companions);
+        emailOutbox.enqueueTripIfOptedIn(owner,id,"TRIP_UPDATED");
         return data.details(owner,id);
     }
 
@@ -177,12 +180,14 @@ public class TripService {
 
     @Transactional
     public Details status(UUID owner, UUID id, Status value) {
-        lock(owner,id);
+        Details current=lock(owner,id);
+        if(current.trip().status().equals(value.name())) return current;
         data.sql("""
                 UPDATE tripmind.trips SET status=:status,
                 completed_at=CASE WHEN :status='COMPLETED' THEN COALESCE(completed_at,CURRENT_TIMESTAMP) ELSE NULL END
                 WHERE id=:id
                 """).param("id",id).param("status",value.name()).update();
+        if(value==Status.CANCELLED) emailOutbox.enqueueTripIfOptedIn(owner,id,"TRIP_CANCELLED");
         return changed(owner,id);
     }
 

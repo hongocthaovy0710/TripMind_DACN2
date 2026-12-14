@@ -16,7 +16,6 @@ public interface AccountRepository extends Repository<Account, UUID> {
 
     Optional<Account> findByEmail(String normalizedEmail);
 
-    // Keep the INSERT column list aligned with the runtime role's grants.
     @Modifying
     @Transactional
     @Query(value = """
@@ -24,5 +23,24 @@ public interface AccountRepository extends Repository<Account, UUID> {
             VALUES (:email, :passwordHash)
             ON CONFLICT (email) DO NOTHING
             """, nativeQuery = true)
-    int insertUser(@Param("email") String normalizedEmail, @Param("passwordHash") String passwordHash);
+    int insertUserWithoutVerification(@Param("email") String normalizedEmail, @Param("passwordHash") String passwordHash);
+
+    @Modifying
+    @Transactional
+    @Query(value = """
+            INSERT INTO tripmind.accounts (email, password_hash, email_verification_required)
+            VALUES (:email, :passwordHash, true)
+            ON CONFLICT (email) DO NOTHING
+            """, nativeQuery = true)
+    int insertUserWithVerification(@Param("email") String normalizedEmail, @Param("passwordHash") String passwordHash);
+
+    default int insertUser(String normalizedEmail, String passwordHash, boolean verificationRequired) {
+        return verificationRequired
+                ? insertUserWithVerification(normalizedEmail, passwordHash)
+                : insertUserWithoutVerification(normalizedEmail, passwordHash);
+    }
+
+    default int insertUser(String normalizedEmail,String passwordHash) {
+        return insertUserWithoutVerification(normalizedEmail,passwordHash);
+    }
 }

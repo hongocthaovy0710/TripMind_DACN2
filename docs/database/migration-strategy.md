@@ -12,9 +12,11 @@ SQL Phase 02 nằm trong [db/migration](../../backend/src/main/resources/db/migr
 | V004 | Dữ liệu tham chiếu cơ sở gồm Việt Nam, loại địa điểm và sở thích | 18 |
 | V005 | Mẫu lịch trình và khám phá theo mùa | 24 |
 | V005.1 | Quản lý chuyến đi, người đồng hành và địa điểm riêng tư | 27 |
-| V006–V007 | Lưu trữ AI và liên kết dịch vụ | 30 |
-| V008–V009 | Checklist, chi phí và seed danh mục tương ứng | 36 |
-| V010 | Yêu thích, đánh giá, lịch sử và hai view điểm đánh giá | 40 |
+| V005.2 | Quyền tạo vùng tham chiếu cho điểm đến quốc tế | 27 |
+| V005.3 | Xác minh email, tùy chọn thông báo, outbox và delivery attempts | 31 |
+| V006–V007 | Lưu trữ AI và liên kết dịch vụ | 34 |
+| V008–V009 | Checklist, chi phí và seed danh mục tương ứng | 40 |
+| V010 | Yêu thích, đánh giá, lịch sử và hai view điểm đánh giá | 44 |
 
 - V003 bảo đảm các FK tương lai tới mẫu và job AI giữ NULL cho tới khi V005 và V006 tạo bảng đích rồi gắn FK. Các bảng mở rộng và tùy chọn `trip_members`, `trip_bookings`, `review_reports` chưa có migration.
 - V001 cấp quyền nền tảng Auth cho `tripmind_user_api`, và quyền đọc view tài khoản cho `tripmind_admin_api`. Các module sau cấp quyền đọc danh mục/view. Quyền ghi của các module còn lại, hàm quản trị trạng thái, JWT, audit nghiệp vụ và quyền cấp bản ghi vẫn theo các PR của tính năng tương ứng.
@@ -100,3 +102,44 @@ Khi phát hành tiếp, bổ sung migration mới và chạy qua môi trường 
 Kiểm tra điểm khôi phục trước V005 trong Dashboard Supabase. Nếu cần bản sao riêng, dùng `pg_dump --format=custom --schema=tripmind` và lưu ngoài Git. Chuẩn bị các role tương ứng trên PostgreSQL biệt lập rồi kiểm chứng bằng `pg_restore --single-transaction` vào database trống. Sau triển khai, đối chiếu Flyway History, quyền đọc và kết quả API. Nếu migration lỗi, dừng ở Flyway History để xác định trạng thái. Nếu V005 đã thành công nhưng seed lỗi, kiểm tra giao dịch seed và xử lý nguyên nhân trước khi nạp lại. [Sao lưu Supabase](https://supabase.com/docs/guides/platform/backups) · [Khôi phục PostgreSQL](https://www.postgresql.org/docs/17/app-pgrestore.html)
 
 **Phase 07.** Từ V005 dùng target `005.1` trong `info`, `migrate` và `validate` theo quy trình trên. Bắt đầu sau khi có điểm khôi phục của trạng thái V005 hiện tại, đã diễn tập khôi phục trên PostgreSQL biệt lập và có xác nhận triển khai. V005.1 bổ sung 3 bảng riêng tư và quyền thực thi cho User API. DDL `trip_saved_places` được chuyển từ V007 dự thảo vào V005.1. V006 vẫn dành cho lưu trữ AI. Sau khi áp dụng, kiểm tra 27 bảng nghiệp vụ, Flyway History thành công và Admin không có quyền truy cập các bảng chuyến riêng tư.
+
+**Phase 05.2 · Quyền điểm đến quốc tế.** Migration `V005.2__global_planner_destinations.sql` chỉ cấp quyền `SELECT, INSERT` trên `countries`, `regions` và sequence `regions_id_seq` cho role `tripmind_user_api`; không tạo bảng hoặc nạp seed. Target dưới đây cố ý giới hạn ở `005.2`, không chạy V006–V010. Tài khoản trong `backend/.env` là tài khoản chạy ứng dụng; không dùng nếu Flyway đã báo thiếu quyền ghi lịch sử hoặc không có quyền cấp grant. Cần Migration Owner có quyền áp dụng grant và ghi `tripmind.flyway_schema_history`.
+
+1. Trong Supabase Dashboard, mở đúng project **TripMind-DEV** → **Connect** → chọn Session Pooler (IPv4) hoặc Direct connection phù hợp với mạng. Đối chiếu project ref với URL API của project. Dashboard trước đó hiển thị branch `main (PRODUCTION)`; xác nhận branch đó thực sự là DB mục tiêu và có điểm khôi phục trước khi ghi.
+2. Lấy đúng username từ phần Connection details trong **Connect**. Với shared Session Pooler, username của custom role có dạng `<role>.<project-ref>` (ví dụ cấu trúc `tripmind_migrator.<project-ref>`); với Direct connection, dùng chính tên role. Không tự đoán host hoặc bỏ project ref. `FATAL: password authentication failed` thường là username/password không khớp; `rolcanlogin=true` chỉ xác nhận role có thuộc tính LOGIN, không xác nhận mật khẩu đã đặt/đúng.
+3. Mở PowerShell tại thư mục backend. Nhập connection URL không kèm mật khẩu, username lấy từ **Connect** và mật khẩu khi được hỏi. Lệnh chuyển mật khẩu SecureString sang biến môi trường tiến trình trong thời gian chạy, không ghi mật khẩu vào file/repository/chat:
+
+```powershell
+Set-Location 'D:\TripMind_DACN2\backend'
+$env:FLYWAY_URL = Read-Host 'JDBC URL của TripMind-DEV, không kèm mật khẩu'
+$env:FLYWAY_USER = Read-Host 'Username của Migration Owner'
+$securePassword = Read-Host 'Mật khẩu Migration Owner' -AsSecureString
+$env:FLYWAY_PASSWORD = [System.Net.NetworkCredential]::new('', $securePassword).Password
+```
+
+4. Chạy bước chỉ đọc trước:
+
+```powershell
+.\mvnw.cmd '-Dflyway.target=005.2' flyway:info
+```
+
+   Chỉ tiếp tục nếu thông tin kết nối đúng project/database TripMind-DEV, current version là `005.1`, migration `005.2` là Pending, và điểm khôi phục đã được xác nhận. Nếu hiện project khác, version khác, hoặc `005.2` đã Success/Failed, dừng lại; không chạy `repair`.
+
+5. Khi các điều kiện trên đúng và Migration Owner đã xác nhận, áp dụng đúng target:
+
+```powershell
+.\mvnw.cmd '-Dflyway.target=005.2' flyway:migrate
+if ($LASTEXITCODE -ne 0) { throw 'Migration thất bại; dừng và kiểm tra Flyway history, không tự chạy repair.' }
+.\mvnw.cmd '-Dflyway.target=005.2' flyway:validate
+if ($LASTEXITCODE -ne 0) { throw 'Flyway validate thất bại; dừng để Migration Owner kiểm tra.' }
+.\mvnw.cmd '-Dflyway.target=005.2' flyway:info
+```
+
+6. Xác nhận `005.2` hiển thị Success và `validate` thành công. Có thể dọn biến môi trường sau đó:
+
+```powershell
+Remove-Item Env:FLYWAY_URL, Env:FLYWAY_USER, Env:FLYWAY_PASSWORD
+Remove-Variable securePassword -ErrorAction SilentlyContinue
+```
+
+Nếu Flyway báo `permission denied` trên `flyway_schema_history`, `countries` hoặc `regions`, tài khoản đó không phải Migration Owner phù hợp; dừng và nhờ owner chạy các bước trên bằng role đúng. Không cấp quyền cho `PUBLIC`, không sửa thủ công Flyway history và không chạy target lớn hơn `005.2` trong thao tác này.

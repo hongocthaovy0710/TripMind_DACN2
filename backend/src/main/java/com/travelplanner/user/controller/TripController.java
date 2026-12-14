@@ -3,7 +3,11 @@ package com.travelplanner.user.controller;
 import com.travelplanner.user.dto.request.TripRequests.*;
 import com.travelplanner.user.dto.response.CatalogResponses.Page;
 import com.travelplanner.user.dto.response.TripResponses.*;
+import com.travelplanner.user.security.AuthRateLimiter;
+import com.travelplanner.user.service.AuthService;
+import com.travelplanner.user.service.EmailNotificationService;
 import com.travelplanner.user.service.TripService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -17,7 +21,16 @@ import java.util.UUID;
 @RequestMapping("/api/v1/trips")
 public class TripController {
     private final TripService trips;
-    public TripController(TripService trips) { this.trips = trips; }
+    private final AuthService auth;
+    private final EmailNotificationService notifications;
+    private final AuthRateLimiter limiter;
+
+    public TripController(TripService trips, AuthService auth, EmailNotificationService notifications, AuthRateLimiter limiter) {
+        this.trips = trips;
+        this.auth = auth;
+        this.notifications = notifications;
+        this.limiter = limiter;
+    }
 
     @GetMapping
     public Page<Summary> list(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue="") String q,
@@ -32,6 +45,15 @@ public class TripController {
 
     @GetMapping("/{id}")
     public Details get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return trips.get(owner(jwt),id); }
+
+    @PostMapping("/{id}/email-confirmation")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void emailConfirmation(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, HttpServletRequest request) {
+        UUID accountId = owner(jwt);
+        limiter.check("trip-email-confirmation", request.getRemoteAddr(), jwt.getSubject(), 5, 3);
+        Details details = trips.get(accountId, id); // TripService enforces ownership before recipient lookup or enqueue.
+        notifications.tripConfirmation(auth.getProfile(accountId), details);
+    }
 
     @PatchMapping("/{id}")
     public Details update(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody TripInput input) {

@@ -101,7 +101,7 @@ class LocalPostgresMigrationTest {
                     WHERE table_schema = 'tripmind' AND table_name <> 'flyway_schema_history'
                     """)) {
                 assertThat(result.next()).isTrue();
-                assertThat(result.getInt("core_count")).isEqualTo(40);
+                assertThat(result.getInt("core_count")).isEqualTo(44);
                 assertThat(result.getInt("view_count")).isEqualTo(3);
                 assertThat(result.getInt("deferred_count")).isZero();
             }

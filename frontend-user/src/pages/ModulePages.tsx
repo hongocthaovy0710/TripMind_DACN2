@@ -2,9 +2,12 @@ import { Text } from '../components/Typography'
 import type { Href } from 'expo-router'
 import { CloudSun, Compass, Heart, Hotel, KeyRound, LifeBuoy, Route, Shield, UserRound, Utensils, type LucideIcon } from 'lucide-react-native'
 import type { ReactNode } from 'react'
-import { StyleSheet, View } from 'react-native'
+import { StyleSheet, Switch, View } from 'react-native'
 import { ActionLink, AppIcon, Badge, EmptyState, ResponsiveContainer } from '../components/TripUI'
 import { colors, fontWeight, radius, space } from '../theme'
+import { useEffect, useState } from 'react'
+import { userService, type NotificationPreferences } from '../services/auth'
+import { AppText } from '../features/auth/ui'
 
 type ModuleProps = {
   icon: LucideIcon; title: string; description: string; children: ReactNode; badge?: string
@@ -43,11 +46,37 @@ export function UpcomingPage({ name }: { name: keyof typeof upcoming }) {
 }
 
 export function SettingsPage() {
+  const [preferences,setPreferences]=useState<NotificationPreferences|null>(null)
+  const [error,setError]=useState<string|null>(null)
+  const [saved,setSaved]=useState(false)
+  useEffect(()=>{void userService.notificationPreferences().then(setPreferences).catch(()=>setError('Không tải được cài đặt email.'))},[])
+  async function toggle(key:keyof NotificationPreferences,value:boolean) {
+    if(!preferences)return
+    setError(null);setSaved(false)
+    const next={...preferences,[key]:value};setPreferences(next)
+    try{setPreferences(await userService.updateNotificationPreferences(next));setSaved(true)}
+    catch{setPreferences(preferences);setError('Không lưu được cài đặt. Hãy thử lại.')}
+  }
+  const options: {key:keyof NotificationPreferences;label:string;description:string}[]=[
+    {key:'itineraryUpdatesEnabled',label:'Cập nhật lịch trình',description:'Email khi chuyến đi được cập nhật hoặc hủy.'},
+    {key:'travelRemindersEnabled',label:'Nhắc nhở chuyến đi',description:'Nhắc trước ngày đi, chúc khởi hành và cảm ơn sau chuyến đi.'},
+    {key:'reviewInvitesEnabled',label:'Mời chia sẻ đánh giá',description:'Lời mời góp ý sau chuyến đi; có thể bỏ qua bất cứ lúc nào.'},
+  ]
   return <ModulePage icon={UserRound} title="Cài đặt tài khoản" description="Quản lý thông tin cá nhân, mật khẩu và các phiên đăng nhập.">
     <View style={styles.settings}>
       <ActionLink href="/profile/edit" label="Chỉnh sửa hồ sơ" icon={UserRound} variant="quiet" />
       <ActionLink href="/profile/change-password" label="Đổi mật khẩu" icon={KeyRound} variant="quiet" />
       <ActionLink href="/profile/sessions" label="Quản lý phiên đăng nhập" icon={Shield} variant="quiet" />
+    </View>
+    <View style={styles.emailSettings}>
+      <Text accessibilityRole="header" style={styles.emailTitle}>Email chăm sóc chuyến đi</Text>
+      <AppText>Email bảo mật như xác minh, đặt lại mật khẩu và thay đổi mật khẩu luôn được gửi khi tính năng bật.</AppText>
+      {error&&<AppText>{error}</AppText>}{saved&&<AppText>Đã lưu cài đặt.</AppText>}
+      {!preferences&&<AppText>Đang tải…</AppText>}
+      {preferences&&options.map(option=><View key={option.key} style={styles.preferenceRow}>
+        <View style={styles.preferenceCopy}><AppText kind="label">{option.label}</AppText><AppText>{option.description}</AppText></View>
+        <Switch value={preferences[option.key]} onValueChange={value=>void toggle(option.key,value)} />
+      </View>)}
     </View>
   </ModulePage>
 }
@@ -81,4 +110,8 @@ const styles = StyleSheet.create({
   copy: { fontSize: 16, lineHeight: 24, color: colors.secondary, maxWidth: 700 },
   body: { maxWidth: 820, width: '100%', gap: space.md },
   settings: { flexDirection: 'row', gap: space.sm, flexWrap: 'wrap' },
+  emailSettings: { gap: space.md, padding: space.md, backgroundColor: colors.paper, borderRadius: radius.card },
+  emailTitle: { fontSize: 22, color: colors.dark, fontWeight: fontWeight.heavy },
+  preferenceRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.md, borderTopWidth: 1, borderTopColor: colors.line, paddingTop: space.sm },
+  preferenceCopy: { flex: 1, gap: 4 },
 })

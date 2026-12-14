@@ -57,7 +57,10 @@ export default function MapSurface(props: MapSurfaceProps) {
         setError('')
       }
     })
-    instance.on('error', () => setError('Chưa tải được một phần bản đồ nền.'))
+    instance.on('error', () => {
+      setError('Chưa tải được một phần bản đồ nền.')
+      latest.current.onMapError?.()
+    })
     let frame: number | undefined
     const observer = new ResizeObserver(() => {
       if (frame !== undefined) cancelAnimationFrame(frame)

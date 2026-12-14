@@ -21,7 +21,7 @@ public final class TripResponses {
     public record Activity(UUID id, UUID placeId, UUID externalPlaceId, String placeName, String source, String title,
             int position, LocalTime startsAt, LocalTime endsAt, Integer durationMinutes, Integer travelMinutes, String transportMode,
             String estimatedCost, String currencyCode, String notes, String status, boolean overlaps,
-            Double latitude, Double longitude) {}
+            Double latitude, Double longitude, String imageUrl, String imageAlt) {}
     public record SavedPlace(UUID id, String provider, String externalId, String name, String region, String address,
             Double latitude, Double longitude, String imageUrl, String attribution, String attributionUrl) {}
     public static String money(BigDecimal amount) { return amount == null ? null : amount.stripTrailingZeros().toPlainString(); }

@@ -7,6 +7,7 @@ import com.travelplanner.user.exception.ApiException;
 import com.travelplanner.user.repository.*;
 import com.travelplanner.user.security.TokenService;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -35,13 +36,19 @@ public class AuthService {
     private final PasswordEncoder passwords;
     private final AuthenticationManager authentication;
     private final TokenService tokens;
+    private final ApplicationEventPublisher events;
     private final long resetSeconds;
+    private final EmailOutboxService emailOutbox;
+    private final boolean emailNotificationsEnabled;
 
     public AuthService(AccountRepository accounts, UserProfileRepository profiles, AuthSessionRepository sessions,
                        PasswordResetTokenRepository resets, TravelInterestRepository interests,
                        UserInterestRepository selections, JdbcTemplate jdbc, PasswordEncoder passwords,
                        AuthenticationManager authentication, TokenService tokens,
-                       @Value("${tripmind.auth.reset-seconds}") long resetSeconds) {
+                       ApplicationEventPublisher events,
+                       @Value("${tripmind.auth.reset-seconds}") long resetSeconds,
+                       EmailOutboxService emailOutbox,
+                       @Value("${tripmind.mail.notifications-enabled:false}") boolean emailNotificationsEnabled) {
         if (resetSeconds <= 0 || resetSeconds > 3600) throw new IllegalArgumentException("Invalid reset token duration");
         this.accounts = accounts;
         this.profiles = profiles;
@@ -53,7 +60,10 @@ public class AuthService {
         this.passwords = passwords;
         this.authentication = authentication;
         this.tokens = tokens;
+        this.events = events;
         this.resetSeconds = resetSeconds;
+        this.emailOutbox = emailOutbox;
+        this.emailNotificationsEnabled = emailNotificationsEnabled;
     }
 
     public static String email(String value) {
@@ -65,11 +75,13 @@ public class AuthService {
         validatePassword(request.password());
         String email = email(request.email());
         String displayName = displayName(request.displayName());
-        if (accounts.insertUser(email, passwords.encode(request.password())) == 0) {
+        if (accounts.insertUser(email, passwords.encode(request.password()), emailNotificationsEnabled) == 0) {
             throw new ApiException(HttpStatus.CONFLICT, "EMAIL_IN_USE", "Email này đã được sử dụng.");
         }
         Account account = accounts.findByEmail(email).orElseThrow();
-        return profile(profiles.save(new UserProfile(account, displayName, null, null)), account);
+        Profile result = profile(profiles.save(new UserProfile(account, displayName, null, null)), account);
+        if (emailNotificationsEnabled) emailOutbox.enqueue(account.getId(), null, "EMAIL_VERIFICATION", "verify:" + UUID.randomUUID());
+        return result;
     }
 
     @Transactional
@@ -84,6 +96,9 @@ public class AuthService {
             throw ApiException.invalidCredentials();
         }
         Account account = accounts.findByEmail(email).filter(AuthService::eligible).orElseThrow(ApiException::invalidCredentials);
+        if (emailNotificationsEnabled && !emailVerifiedForNewAccount(account.getId())) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "EMAIL_NOT_VERIFIED", "Hãy xác minh email trước khi đăng nhập.");
+        }
         Instant now = Instant.now();
         UUID sessionId = UUID.randomUUID();
         String refresh = tokens.refreshToken(sessionId);
@@ -130,6 +145,22 @@ public class AuthService {
     public Profile getProfile(UUID accountId) {
         Account account = activeAccount(accountId);
         return profile(requiredProfile(accountId), account);
+    }
+
+    @Transactional
+    public void verifyEmail(String token) { emailOutbox.verifyEmail(token); }
+
+    @Transactional
+    public void resendVerification(String email) {
+        if (emailNotificationsEnabled) emailOutbox.enqueueVerificationForEmail(email(email));
+    }
+
+    @Transactional(readOnly = true)
+    public NotificationPreferences notificationPreferences(UUID accountId) { return emailOutbox.preferences(accountId); }
+
+    @Transactional
+    public NotificationPreferences updateNotificationPreferences(UUID accountId, NotificationPreferences value) {
+        return emailOutbox.updatePreferences(accountId, value);
     }
 
     @Transactional
@@ -194,6 +225,7 @@ public class AuthService {
             throw ApiException.invalidCredentials();
         }
         replacePassword(accountId, request.newPassword());
+        notifyPasswordChanged(account);
     }
 
     @Transactional
@@ -226,6 +258,13 @@ public class AuthService {
                 """, digest);
         if (consumed != 1) throw invalidReset();
         replacePassword(id, request.newPassword());
+        notifyPasswordChanged(accounts.findById(id).orElseThrow());
+    }
+
+    private void notifyPasswordChanged(Account account) {
+        String name = profiles.findById(account.getId()).map(UserProfile::getDisplayName).orElse("bạn");
+        if (emailNotificationsEnabled) emailOutbox.enqueue(account.getId(), null, "PASSWORD_CHANGED", "password-changed:" + UUID.randomUUID());
+        else events.publishEvent(new PasswordChangedEvent(account.getEmail(), name));
     }
 
     private Tokens pair(UUID owner, UUID session, String refresh, Instant now, Instant expiry) {
@@ -244,8 +283,20 @@ public class AuthService {
     private Profile profile(UserProfile profile, Account account) {
         List<String> interestIds = selections.findAllByIdAccountId(account.getId()).stream()
                 .map(selection -> selection.getId().getInterestId()).sorted().map(String::valueOf).toList();
+        boolean required = emailNotificationsEnabled && emailVerificationRequired(account.getId());
+        boolean verified = emailNotificationsEnabled && emailVerified(account.getId());
         return new Profile(account.getId(), account.getEmail(), profile.getDisplayName(), profile.getAvatarUrl(),
-                profile.getBio(), account.getRole(), account.getStatus(), interestIds);
+                profile.getBio(), account.getRole(), account.getStatus(), interestIds, verified, required);
+    }
+
+    private boolean emailVerifiedForNewAccount(UUID id) {
+        return jdbc.queryForObject("SELECT NOT email_verification_required OR email_verified_at IS NOT NULL FROM tripmind.accounts WHERE id=?", Boolean.class, id);
+    }
+    private boolean emailVerificationRequired(UUID id) {
+        return jdbc.queryForObject("SELECT email_verification_required FROM tripmind.accounts WHERE id=?", Boolean.class, id);
+    }
+    private boolean emailVerified(UUID id) {
+        return jdbc.queryForObject("SELECT email_verified_at IS NOT NULL FROM tripmind.accounts WHERE id=?", Boolean.class, id);
     }
 
     private UUID sessionOwner(UUID sessionId) {

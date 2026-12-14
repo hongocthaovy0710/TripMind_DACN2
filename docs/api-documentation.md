@@ -149,13 +149,13 @@ Các API bản đồ chuyến đi yêu cầu JWT của chủ chuyến. Yêu cầ
 
 | API dưới `/api/v1/ai-planner` | Yêu cầu và kết quả |
 | --- | --- |
-| `POST /candidates` | Nhận `title, regionId, startDate, endDate, partySize, travelStyle, transportMode, interestIds?, budgetAmount?`. Trả `id, expiresAt, candidates, notices`. Một khu vực, 1–5 ngày, tối đa 8 điểm có tọa độ. |
+| `POST /candidates` | Nhận `title, regionId, startDate, endDate, partySize, travelStyle, transportMode, interestIds?, budgetAmount?`. Trả `id, expiresAt, candidates, notices`. Một khu vực, 1–7 ngày; collector nhắm 12–70 lựa chọn theo thời lượng và nhịp độ, nhưng chỉ trả được số địa điểm thực tế tìm thấy. |
 | `POST /proposals` | Nhận `batchId, candidateIds`. Trả `id, expiresAt, days, budgetAmount, notices` sau khi kiểm tra thứ tự và thời gian với ma trận Geoapify. |
 | `POST /proposals/{id}/save` | Tạo chuyến đi và các hoạt động trong một transaction, trả chi tiết chuyến đi. Gửi lại cùng ID đề xuất trả về chuyến đã lưu. |
 
 Các endpoint yêu cầu JWT của User. Bản nháp gắn với tài khoản, lưu 30 phút trong bộ nhớ tiến trình. V006 mô tả job gắn với chuyến đi đã có. Wizard tạo chuyến đi khi chủ tài khoản bấm lưu và chạy được với schema V005.1.
 
-Giới hạn mỗi phút trên một tài khoản là 6 lần tìm điểm, 3 lần tạo đề xuất và 8 lần lưu. Route Matrix dùng chung ngân sách Geoapify 300 đơn vị mỗi ngày UTC trên mỗi tiến trình. Mỗi ô ma trận tính một đơn vị trong ngân sách cục bộ. Chỉ dữ liệu ứng viên công khai, sở thích đã chọn và thông số kế hoạch cần thiết được gửi cho AI. Ngân sách là mục tiêu do người dùng nhập. Thời lượng di chuyển lấy từ Geoapify và làm tròn lên phút, thời lượng tham quan là ước tính. Giá vé và tổng chi phí chưa được xác minh.
+Giới hạn mỗi phút trên một tài khoản là 6 lần tìm điểm, 3 lần tạo đề xuất và 8 lần lưu. Người dùng chọn tối đa 3/5/7 điểm mỗi ngày theo nhịp độ thư giãn/cân bằng/nhiều hoạt động, tối đa 49 điểm trong 7 ngày. Route Matrix dùng chung ngân sách Geoapify 300 đơn vị mỗi ngày UTC trên mỗi tiến trình. Mỗi ô ma trận tính một đơn vị trong ngân sách cục bộ; ở nhịp độ tối đa 7 ngày, mỗi ngày cần tối đa 36 ô. Chỉ dữ liệu ứng viên công khai, sở thích đã chọn và thông số kế hoạch cần thiết được gửi cho AI. Ngân sách là mục tiêu do người dùng nhập. Thời lượng di chuyển lấy từ Geoapify và làm tròn lên phút, thời lượng tham quan là ước tính. Giá vé và tổng chi phí chưa được xác minh.
 
 `AI_PLANNER_ENABLED` mặc định `false`. Chỉ bật sau khi xác nhận dự án Gemini dùng Free Tier. Cấu hình backend đọc `GEMINI_API_KEY` và model mặc định `gemini-3.1-flash-lite`. Khi Gemini thiếu cấu hình hoặc không khả dụng, yêu cầu tạo trả lỗi có mã và giao diện giữ thông tin đã nhập. [Gemini Structured Output](https://aistudio.google.com/docs/structured-output) · [Geoapify Route Matrix](https://apidocs.geoapify.com/docs/route-matrix/)
 | `GET /me/trip-invitations`, `PATCH /me/trip-invitations/{tripId}` · EXTENSION | Chỉ người được mời, `{ status }` nhận `ACCEPTED` hoặc `DECLINED` → danh sách hoặc trạng thái lời mời. Lời mời chỉ hiện metadata cần thiết của chuyến. |

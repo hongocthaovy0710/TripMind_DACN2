@@ -1,18 +1,17 @@
-import { Text } from '../../components/Typography'
-import { Image, type ImageSource } from 'expo-image'
+import { Text, brandFont, useBrandFonts } from '../../components/Typography'
 import { Link, type Href } from 'expo-router'
-import { ArrowRight, ArrowUpRight, ImageOff, MapPinned } from 'lucide-react-native'
-import { useState, type ReactNode } from 'react'
+import { ArrowRight, ArrowUpRight, MapPinned } from 'lucide-react-native'
+import { type ReactNode } from 'react'
 import { StyleSheet, View, useWindowDimensions } from 'react-native'
 import { AppIcon, Control } from '../../components/TripUI'
 import type { Place, Template } from '../../services/catalog'
-import { editorial, fontWeight, space } from '../../theme'
-import { catalogPhotos } from './catalogPhotos'
+import { colors, editorial, fontWeight, space } from '../../theme'
+import { DestinationImage, type DestinationRef } from './DestinationImage'
 
 export function EditorialLink({ href, label, filled = false, light = false }: {
   href: Href; label: string; filled?: boolean; light?: boolean
 }) {
-  const ink = filled || light ? editorial.ivory : editorial.forest
+  const ink = filled ? colors.dark : light ? editorial.ivory : editorial.forest
   return <Link href={href} asChild>
     <Control accessibilityRole="link" style={StyleSheet.flatten([styles.cta, filled && styles.filled])}
       hoveredStyle={filled ? styles.filledHover : light ? styles.lightHover : styles.hover}>
@@ -24,29 +23,26 @@ export function EditorialLink({ href, label, filled = false, light = false }: {
 
 export function EditorialHeading({ title, children }: { title: string; children?: ReactNode }) {
   const { width } = useWindowDimensions()
+  const fontsReady = useBrandFonts()
   return <View style={styles.sectionHead}>
-    <Text accessibilityRole="header" style={[styles.title,{ fontSize: Math.min(58, Math.max(34, width * 0.042)) }]}>{title}</Text>
+    <Text accessibilityRole="header" style={[styles.title,{ fontSize: Math.min(58, Math.max(34, width * 0.042)), fontFamily: fontsReady ? brandFont.display : undefined }]}>{title}</Text>
     {children}
   </View>
 }
 
-export function EditorialPhoto({ url, alt, height, featured }: { url: string | null; alt?: string | null; height: number; featured?: boolean }) {
-  const [failed, setFailed] = useState<string | null>(null)
-  const asset = url ? catalogPhotos[url]?.asset : undefined
-  const source: ImageSource | number | undefined = asset ?? (url?.startsWith('https://') ? { uri: url } : undefined)
-  return <View style={[styles.photo, { height }]}>
-    {source && url !== failed
-      ? <Image source={source} accessibilityLabel={alt ?? undefined} accessible={!!alt} contentFit="cover"
-          style={StyleSheet.absoluteFill} priority={featured ? 'normal' : 'low'} onError={() => setFailed(url)} recyclingKey={url ?? undefined} />
-      : <AppIcon icon={ImageOff} color={editorial.forest} size={30} />}
-  </View>
+export function EditorialPhoto({ url, alt, height, featured, destination }: {
+  url: string | null; alt?: string | null; height: number; featured?: boolean; destination?: DestinationRef
+}) {
+  return <DestinationImage destination={destination ?? { name: alt }} preferredUrl={url} alt={alt ?? undefined}
+    priority={featured} style={[styles.photo, { height }]} />
 }
 
 export function PlaceStory({ place, height = 240, priority = false }: { place: Place; height?: number; priority?: boolean }) {
   return <View style={styles.story}>
     <Link href={{ pathname: '/destinations/[slug]', params: { slug: place.slug } }} asChild>
       <Control accessibilityRole="link" accessibilityLabel={`Xem ${place.name}`} style={styles.storyLink} hoveredStyle={styles.hover}>
-        <EditorialPhoto url={place.imageUrl} alt={place.imageAlt} height={height} featured={priority} />
+        <EditorialPhoto url={place.imageUrl} alt={place.imageAlt || place.name} height={height} featured={priority}
+          destination={{ id: place.id, name: place.name, region: place.region }} />
         <View style={styles.storyBody}>
           <Text style={styles.meta}>{place.region} · {place.category}</Text>
           <View style={styles.storyRow}>
@@ -70,7 +66,8 @@ export function TemplateStory({ template, photograph = true, coverHeight = 220 }
   return <Link href={{ pathname: '/itinerary-templates/[slug]', params: { slug: template.slug } }} asChild>
     <Control accessibilityRole="link" accessibilityLabel={`Xem lịch trình ${template.title}`}
       style={photograph ? styles.storyLink : styles.templateLine} hoveredStyle={styles.hover}>
-      {photograph && <EditorialPhoto url={template.coverUrl} height={coverHeight} />}
+      {photograph && <EditorialPhoto url={template.coverUrl} height={coverHeight} alt={template.title}
+        destination={{ id: template.id, name: template.region, region: template.region }} />}
       <View style={styles.storyBody}>
         <Text style={styles.meta}>{template.region}{template.dayCount > 0 ? ` · ${template.dayCount} ngày` : ''}</Text>
         <View style={styles.storyRow}>
@@ -97,8 +94,8 @@ const styles = StyleSheet.create({
   cta: { flexDirection: 'row', alignItems: 'center', minHeight: 48, gap: space.sm, borderRadius: 100,
     paddingHorizontal: 19, justifyContent: 'center', alignSelf: 'flex-start' },
   ctaLabel: { fontWeight: fontWeight.bold, fontSize: 14 },
-  filled: { backgroundColor: editorial.forest },
-  filledHover: { backgroundColor: editorial.green },
+  filled: { backgroundColor: colors.accent },
+  filledHover: { backgroundColor: '#E58D49' },
   hover: { backgroundColor: editorial.sand },
   lightHover: { backgroundColor: editorial.green },
   title: { color: editorial.forest, fontWeight: fontWeight.heavy, letterSpacing: -1.05, flexShrink: 1 },

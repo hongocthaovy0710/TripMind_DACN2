@@ -18,12 +18,21 @@ export function ExploreResultsMap({ places }: { places: (Place | ExternalPlace)[
     const position = coordinate(place.latitude, place.longitude)
     return position ? [{ id: id(place), title: place.name, label: '●', position, kind: 'stop' }] : []
   }), [places])
+  const fallbackPlace = places[0]
+  const fallbackPosition = fallbackPlace ? coordinate(fallbackPlace.latitude, fallbackPlace.longitude) : null
   const scope = points.map(point => point.id).join(',')
   const active = places.find(place => id(place) === selected)
   const split = width >= 1024
   return <View style={[styles.layout, split && styles.split]}>
     <View style={styles.map}>
-      <MapCanvas points={points} selected={selected} select={select} scope={scope} height={split ? 450 : 350} />
+      <MapCanvas points={points} selected={selected} select={select} scope={scope} height={split ? 450 : 350}
+        fallback={fallbackPlace ? {
+          destination: { id: id(fallbackPlace), name: fallbackPlace.name,
+            region: 'slug' in fallbackPlace ? fallbackPlace.region : fallbackPlace.address,
+            latitude: fallbackPlace.latitude, longitude: fallbackPlace.longitude },
+          preferredUrl: 'slug' in fallbackPlace ? fallbackPlace.imageUrl : undefined,
+          position: fallbackPosition ?? undefined,
+        } : undefined} />
     </View>
     {!!points.length && <View style={styles.list}>
       <Text style={styles.help}>{points.length} / {places.length} địa điểm trong kết quả này có tọa độ.</Text>

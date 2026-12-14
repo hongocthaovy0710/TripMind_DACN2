@@ -31,6 +31,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false)
   const [notice, setNotice] = useState('')
   const [overHero, setOverHero] = useState(true)
+  const glassHeader = home && overHero && !menu
   const authReady = status !== 'loading'
   const closeMenu = () => setMenu(null)
 
@@ -69,14 +70,14 @@ export function AppShell({ children }: { children: ReactNode }) {
       home && overHero && !menu && styles.transparentHeader]}>
       <ResponsiveContainer>
         <View style={styles.headerRow}>
-          <AppLogo />
+          <AppLogo light={glassHeader} />
           {desktop && <View style={styles.nav} accessibilityRole="navigation" accessibilityLabel="Điều hướng chính">
             {primaryLinks.map(({ route, title }) => {
               const active = isActiveRoute(pathname, route)
               return <Link key={route} href={route} asChild>
                 <Control accessibilityRole="link" aria-current={active ? 'page' : undefined}
-                  style={StyleSheet.flatten([styles.navLink, active && styles.selected])}>
-                  <Text style={styles.navLabel}>{title}</Text>
+                  style={StyleSheet.flatten([styles.navLink, active && (glassHeader ? styles.selectedOnDark : styles.selected)])}>
+                  <Text style={[styles.navLabel, glassHeader && styles.navLabelOnDark]}>{title}</Text>
                 </Control>
               </Link>
             })}
@@ -88,15 +89,15 @@ export function AppShell({ children }: { children: ReactNode }) {
                 accessibilityState={{ expanded: menu === 'account' }} style={styles.account}
                 onPress={() => setMenu(menu === 'account' ? null : 'account')}>
                 <Avatar name={profile.displayName} url={profile.avatarUrl} size={31} />
-                <Text numberOfLines={1} style={styles.accountName}>{profile.displayName}</Text>
-                <AppIcon icon={ChevronDown} size={16} />
+                <Text numberOfLines={1} style={[styles.accountName, glassHeader && styles.navLabelOnDark]}>{profile.displayName}</Text>
+                <AppIcon icon={ChevronDown} size={16} color={glassHeader ? colors.paper : colors.primary} />
               </Control>
-              : authReady && <><ActionLink href="/login" label="Đăng nhập" variant={home ? 'quiet' : 'light'} />
-                <ActionLink href="/register" label="Đăng ký" variant="quiet" /></>}
+              : authReady && <><ActionLink href="/login" label="Đăng nhập" variant={glassHeader ? 'outline' : 'light'} />
+                <ActionLink href="/register" label="Đăng ký" variant={glassHeader ? 'outline' : 'quiet'} /></>}
           </View> : <View style={styles.headerActions}>
             {profile && <Link href="/profile" asChild><Control accessibilityRole="link" accessibilityLabel={`Tài khoản: ${profile.displayName}`} style={styles.account}>
               <Avatar name={profile.displayName} url={profile.avatarUrl} size={30} />
-              <Text numberOfLines={1} style={styles.accountNameCompact}>{profile.displayName}</Text>
+              <Text numberOfLines={1} style={[styles.accountNameCompact, glassHeader && styles.navLabelOnDark]}>{profile.displayName}</Text>
             </Control></Link>}
             <IconButton icon={menu === 'mobile' ? X : Menu} label={menu === 'mobile' ? 'Đóng menu' : 'Mở menu'}
               expanded={menu === 'mobile'} onPress={() => setMenu(menu === 'mobile' ? null : 'mobile')} />
@@ -194,7 +195,9 @@ const styles = StyleSheet.create({
   nav: { flexDirection: 'row', gap: space.xs, alignItems: 'center' },
   navLink: { paddingHorizontal: space.sm, paddingVertical: space.sm, minHeight: 44, justifyContent: 'center', borderRadius: radius.control },
   navLabel: { fontSize: 14, color: colors.dark, fontWeight: fontWeight.semibold, flexShrink: 1 },
+  navLabelOnDark: { color: colors.paper },
   selected: { backgroundColor: colors.tint },
+  selectedOnDark: { backgroundColor: '#FFFFFF24' },
   account: { flexDirection: 'row', alignItems: 'center', borderRadius: radius.control, padding: space.xs, gap: space.xs, flexShrink: 1 },
   accountName: { maxWidth: 114, color: colors.dark, fontWeight: fontWeight.bold, fontSize: 13 },
   accountNameCompact: { maxWidth: 92, flexShrink: 1, color: colors.dark, fontWeight: fontWeight.bold, fontSize: 13 },

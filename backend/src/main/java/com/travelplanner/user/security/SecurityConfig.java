@@ -56,7 +56,9 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.GET, "/api/v1/recommendations/personalized").hasRole("USER")
                         .requestMatchers(EndpointRequest.to(HealthEndpoint.class)).permitAll()
                         .requestMatchers(HttpMethod.POST, AUTH + "/register", AUTH + "/login", AUTH + "/refresh",
-                                AUTH + "/logout", AUTH + "/forgot-password", AUTH + "/reset-password").permitAll()
+                                AUTH + "/logout", AUTH + "/forgot-password", AUTH + "/reset-password",
+                                AUTH + "/resend-verification", AUTH + "/verify-email").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/v1/places/destination").hasRole("USER")
                         .requestMatchers(HttpMethod.POST, AUTH + "/change-password").hasRole("USER")
                         .requestMatchers("/api/v1/me", "/api/v1/me/**").hasRole("USER")
                         .requestMatchers("/api/v1/trips", "/api/v1/trips/**").hasRole("USER")

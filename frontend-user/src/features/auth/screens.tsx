@@ -35,7 +35,7 @@ function useAction() {
 
 export function LoginScreen() {
   const router = useRouter()
-  const { notice, returnTo } = useLocalSearchParams<{ notice?: string; returnTo?: string }>()
+  const { notice, returnTo, registeredEmail } = useLocalSearchParams<{ notice?: string; returnTo?: string; registeredEmail?: string }>()
   const destination = safeReturnTo(returnTo)
   const { status } = useSession()
   const [email, setEmail] = useState('')
@@ -50,12 +50,14 @@ export function LoginScreen() {
       router.replace(destination ?? '/')
     })
   }
-  const success = notice === 'registered' ? 'Đăng ký thành công. Bạn có thể đăng nhập.'
+  const success = notice === 'registered' ? 'Đăng ký thành công. Hãy kiểm tra email để xác minh tài khoản.'
+    : notice === 'registered-old' ? 'Đăng ký thành công. Bạn có thể đăng nhập.'
     : notice === 'password' ? 'Mật khẩu đã được cập nhật. Hãy đăng nhập lại.' : null
 
   return <AuthLayout title="Đăng nhập" subtitle="Mở lại lịch trình và tiếp tục lên kế hoạch cho chuyến đi của bạn.">
     <View style={layoutStyles.formStack}>
       <FormSuccess message={success} />
+      {notice === 'registered' && <TextLink href={{ pathname: '/resend-verification', params: { email: registeredEmail } }}>Gửi lại email xác minh</TextLink>}
       <FormError message={action.error} />
       <AppTextInput label="Email" placeholder="ban@example.com" value={email} onChangeText={setEmail}
         autoCapitalize="none" autoCorrect={false} autoComplete="email" keyboardType="email-address"
@@ -90,8 +92,8 @@ export function RegisterScreen() {
     setAttempted(true)
     if (nameError || emailError || newPasswordError(password) || mismatch) return
     void action.run(async () => {
-      await authService.register(displayName.trim(), email.trim(), password)
-      router.replace({ pathname: '/login', params: { ...returnParams, notice: 'registered' } })
+      const profile = await authService.register(displayName.trim(), email.trim(), password)
+      router.replace({ pathname: '/login', params: { ...returnParams, notice: profile.emailVerificationRequired ? 'registered' : 'registered-old', registeredEmail: email.trim() } })
     })
   }
   return <AuthLayout title="Tạo tài khoản" subtitle="Bắt đầu lên kế hoạch cho chuyến đi đầu tiên cùng TripMind.">
@@ -111,6 +113,45 @@ export function RegisterScreen() {
         <AppText>Đã có tài khoản?</AppText>
         <TextLink href={{ pathname: '/login', params: returnParams }}>Đăng nhập</TextLink>
       </View>
+    </View>
+  </AuthLayout>
+}
+
+export function ResendVerificationScreen() {
+  const { email: initialEmail } = useLocalSearchParams<{ email?: string }>()
+  const [email,setEmail]=useState(initialEmail ?? '')
+  const [sent,setSent]=useState(false)
+  const action=useAction()
+  return <AuthLayout title="Xác minh email" subtitle="Nhập email đã dùng để tạo tài khoản TripMind.">
+    <View style={layoutStyles.formStack}>
+      <FormError message={action.error} />
+      <FormSuccess message={sent ? 'Nếu tài khoản đang chờ xác minh, email mới sẽ được gửi trong ít phút.' : null} />
+      <AppTextInput label="Email" value={email} onChangeText={setEmail} autoCapitalize="none" autoCorrect={false}
+        keyboardType="email-address" autoComplete="email" />
+      <AppButton title="Gửi lại email xác minh" busy={action.busy} onPress={() => {
+        if(validEmail(email)) void action.run(async()=>{await authService.resendVerification(email.trim());setSent(true)})
+      }} />
+      <TextLink href="/login">Quay về đăng nhập</TextLink>
+    </View>
+  </AuthLayout>
+}
+
+export function VerifyEmailScreen() {
+  const [token,setToken]=useState<string|null>(null)
+  const [done,setDone]=useState(false)
+  const action=useAction()
+  useEffect(()=>{
+    if(Platform.OS==='web' && typeof window!=='undefined') {
+      const value=new URLSearchParams(window.location.hash.slice(1)).get('token')
+      if(value && /^[A-Za-z0-9_-]{43}$/.test(value)) setToken(value)
+    }
+  },[])
+  return <AuthLayout title="Xác minh email" subtitle="Xác minh địa chỉ email để hoàn tất tài khoản TripMind.">
+    <View style={layoutStyles.formStack}>
+      <FormError message={action.error ?? (!token ? 'Mở liên kết xác minh trong email.' : null)} />
+      <FormSuccess message={done ? 'Email đã được xác minh. Bạn có thể đăng nhập.' : null} />
+      {token && !done && <AppButton title="Xác minh email" busy={action.busy} onPress={()=>void action.run(async()=>{await authService.verifyEmail(token);setDone(true)})} />}
+      <TextLink href="/login">Đăng nhập</TextLink>
     </View>
   </AuthLayout>
 }

@@ -1,116 +1,259 @@
-# TripMind – User
+# TripMind — AI Travel Planner
 
-Đồ án chuyên ngành 2 của nhóm hai thành viên về lập kế hoạch và quản lý chuyến du lịch có hỗ trợ AI. Repository `TripMind_DACN2` phụ trách ứng dụng User trên Web, Android và iOS cùng API User. Repository `TripMind_Admin` phụ trách ứng dụng quản trị và dùng chung cơ sở dữ liệu PostgreSQL trên Supabase.
+TripMind là đồ án chuyên ngành 2 giúp người dùng khám phá điểm đến, tạo lịch trình du lịch và quản lý chuyến đi trên Web, Android và iOS. Ứng dụng User gồm frontend Expo/React Native và REST API Spring Boot. Dữ liệu ứng dụng được lưu trong PostgreSQL trên Supabase.
 
-Ứng dụng có màn hình kiểm tra kết nối và luồng Authentication cho User. Phase 03 thêm đăng ký, đăng nhập, hồ sơ, quản lý phiên và đặt lại mật khẩu qua SMTP. [Cấu hình Backend User](backend/README.md#authentication-phase-03)
+Repository này phụ trách **TripMind User**. Ứng dụng quản trị Admin được phát triển trong repository riêng và dùng API/database theo hợp đồng đã thống nhất với backend. README này chỉ hướng dẫn chạy phần User.
+
+## Mục lục
+
+- [Chức năng](#chức-năng)
+- [Công nghệ](#công-nghệ)
+- [Cấu trúc repository](#cấu-trúc-repository)
+- [Yêu cầu môi trường](#yêu-cầu-môi-trường)
+- [Cài đặt và cấu hình](#cài-đặt-và-cấu-hình)
+- [Chạy ứng dụng](#chạy-ứng-dụng)
+- [Chạy trên điện thoại](#chạy-trên-điện-thoại)
+- [Kiểm tra và kiểm thử](#kiểm-tra-và-kiểm-thử)
+- [API](#api)
+- [Tài liệu hướng dẫn người dùng](#tài-liệu-hướng-dẫn-người-dùng)
+- [Bảo mật và lưu ý dữ liệu](#bảo-mật-và-lưu-ý-dữ-liệu)
+
+## Chức năng
+
+- Đăng ký, đăng nhập, đăng xuất, xác minh email, quên mật khẩu và quản lý phiên đăng nhập.
+- Xem trang chủ, tìm kiếm điểm đến, lọc danh mục và xem chi tiết địa điểm.
+- Tìm địa điểm toàn cầu bằng Geoapify và xem kết quả trên bản đồ khi có tọa độ/cấu hình bản đồ.
+- Xem gợi ý theo mùa, lịch trình mẫu, khách sạn và nhà hàng.
+- Lập lịch trình bằng AI dựa trên điểm đến, ngày đi, sở thích, nhịp độ, phương tiện và ngân sách dự kiến.
+- Tạo chuyến đi thủ công; xem, chỉnh sửa, sắp xếp hoạt động, quản lý trạng thái và lưu trữ chuyến.
+- Xem thời tiết hiện tại và dự báo theo giờ/ngày qua Open-Meteo.
+- Quản lý hồ sơ, sở thích, mật khẩu và phiên đăng nhập.
+- Hiển thị ảnh địa điểm từ danh mục nội bộ hoặc Wikimedia Commons kèm thông tin ghi nguồn khi có dữ liệu phù hợp.
+
+Một số chức năng phụ thuộc cấu hình API bên ngoài và schema database. Xem [luồng chức năng User](docs/USER_APP_FUNCTIONALITY_AND_FLOWS.md) để biết chi tiết các màn hình, trạng thái và giới hạn hiện tại. Các trang yêu thích chung và lịch sử du lịch có thể chưa hoàn chỉnh trong phiên bản hiện tại.
 
 ## Công nghệ
 
-- Backend dùng JDK 21, Maven Wrapper, Spring Boot, Spring Web, Data JPA/Hibernate, Security, Bean Validation, Actuator, PostgreSQL JDBC và Flyway.
-- Frontend dùng Expo SDK 58, React Native, TypeScript, Expo Router, React Native Web và Axios.
-- Database dùng PostgreSQL trên Supabase Cloud, project `TripMind-DEV` tại Singapore. Backend kết nối qua Session Pooler trên cổng `5432`.
-- Git và GitHub quản lý phiên bản.
+| Thành phần | Công nghệ |
+| --- | --- |
+| Frontend User | Expo SDK 58, React Native, TypeScript, Expo Router, React Native Web, Axios |
+| Backend User | Java 21, Spring Boot 3.4, Spring Security, Spring Data JPA, JDBC, Bean Validation, Actuator |
+| Cơ sở dữ liệu | PostgreSQL 17 trên Supabase; Flyway dùng cho migration có kiểm soát |
+| AI lập lịch trình | Gemini API, cấu hình tùy chọn |
+| Tìm kiếm địa điểm và tuyến | Geoapify, cấu hình tùy chọn |
+| Thời tiết | Open-Meteo |
+| Email | SMTP STARTTLS; gửi email tự động tắt mặc định |
 
-## Cấu trúc
+## Cấu trúc repository
 
 ```text
-backend/          Spring Boot API, Maven Wrapper và mẫu cấu hình database
-frontend-user/    Expo Router, trang kiểm tra kết nối và Axios client
-docs/             Tổng quan, kiến trúc, database và API
-.env.example      Mẫu tham chiếu các biến môi trường
+backend/          Spring Boot REST API cho User và Maven Wrapper
+frontend-user/    Ứng dụng Expo cho Web, Android và iOS
+docs/             Tài liệu kiến trúc, database, API và luồng User
+start-dev.ps1     Script PowerShell khởi động Backend và Expo Web
+README.md         Hướng dẫn dự án
 ```
-
-Backend dùng package gốc `com.travelplanner.user`. Các package `integration/ai`, `integration/maps` và `integration/travel` để dành cho tích hợp bên ngoài. Migration nằm trong `backend/src/main/resources/db/migration`.
 
 ## Yêu cầu môi trường
 
-- JDK 21. Trên Windows, đặt `JAVA_HOME` trỏ vào thư mục cài JDK và kiểm tra bằng `java -version` và `.\mvnw.cmd -v` trong `backend`. Maven Wrapper tải Maven 3.9.9 ở lần chạy đầu.
-- Node.js 22.13 trở lên trong nhánh 22, hoặc Node.js 24.3 trở lên trong nhánh 24, và npm để chạy Expo SDK 58.
-- Quyền truy cập project Supabase `TripMind-DEV` để kiểm tra kết nối thật.
+- Windows 10/11, PowerShell hoặc Command Prompt.
+- JDK 21.
+- Node.js 22.13+ (nhánh 22) hoặc 24.3+ (nhánh 24), kèm npm.
+- Kết nối tới project Supabase `TripMind-DEV` và quyền dùng tài khoản database runtime.
+- Expo Go tương thích Expo SDK 58 nếu chạy trên điện thoại.
 
-## Clone repository
+Kiểm tra cài đặt trong Command Prompt:
 
-```bash
-git clone <URL-repository>
+```cmd
+java -version
+node --version
+npm --version
+```
+
+## Cài đặt và cấu hình
+
+### 1. Clone repository và cài dependency frontend
+
+Thay URL dưới đây bằng URL repository GitHub của nhóm:
+
+```cmd
+git clone <URL_REPOSITORY>
 cd TripMind_DACN2
-```
-
-## Cấu hình PostgreSQL và môi trường
-
-Chạy các lệnh sau trong PowerShell từ thư mục gốc repository.
-
-```powershell
-cd backend
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-```
-
-Mở **Supabase Dashboard → TripMind-DEV → Connect → Session Pooler**. Điền host từ Dashboard vào `DB_URL`, giữ cổng `5432` và `sslmode=require`. Điền username hiển thị và mật khẩu của database vào `DB_USERNAME`, `DB_PASSWORD`. Giữ mật khẩu trong `backend/.env` hoặc trong biến môi trường của tiến trình. Chỉ chia sẻ các tệp mẫu `.env.example`. [Hướng dẫn kết nối PostgreSQL của Supabase](https://supabase.com/docs/guides/database/connecting-to-postgres)
-
-## Chạy và kiểm tra Backend trên Windows
-
-Chạy từ `backend` để Spring Boot tự nạp `.env` trong thư mục này. Khi chạy bằng IDE, đặt working directory là `backend`.
-
-```powershell
-.\mvnw.cmd spring-boot:run
-```
-
-Mở terminal khác để gọi endpoint health.
-
-```powershell
-Invoke-RestMethod http://localhost:8080/actuator/health | ConvertTo-Json -Compress
-```
-
-Khi ứng dụng và PostgreSQL đều sẵn sàng, Actuator trả HTTP `200` với `{"status":"UP"}`. Nếu ứng dụng đang chạy và PostgreSQL mất kết nối, Actuator có thể trả HTTP `503` với `{"status":"DOWN"}`. Endpoint cũ `/api/health` chỉ xác nhận ứng dụng đang phản hồi.
-
-Chạy build và test mặc định bằng `.\mvnw.cmd clean package`. Test mặc định chạy độc lập với Supabase. Sau khi điền cấu hình thật, dùng lệnh dưới đây từ `backend` để chạy test kết nối chỉ đọc `SELECT 1`.
-
-```powershell
-$env:TRIPMIND_RUN_DB_TEST = 'true'
-try {
-    .\mvnw.cmd '-Dtest=SupabaseConnectionTest' test
-} finally {
-    Remove-Item Env:TRIPMIND_RUN_DB_TEST
-}
-```
-
-## Chạy Frontend User
-
-```powershell
 cd frontend-user
 npm.cmd ci
-if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
-npm.cmd run web
+if not exist .env.local copy .env.example .env.local
 ```
 
-`npm.cmd start` mở Expo để quét QR bằng Expo Go hỗ trợ SDK 58. Dùng `npm.cmd run android` với Android Emulator hoặc `npm run ios` trên macOS có iOS Simulator. [Hướng dẫn Frontend User](frontend-user/README.md)
+Mở `frontend-user\.env.local` và đặt URL Backend phù hợp:
 
-Chọn giá trị `EXPO_PUBLIC_API_URL` theo thiết bị trong `frontend-user/.env.local` rồi khởi động lại Expo.
-
-- Web trên máy chạy backend dùng `http://localhost:8080`.
-- Android Emulator thường dùng `http://10.0.2.2:8080`.
-- Điện thoại thật dùng IPv4 của máy chạy backend, ví dụ `http://192.168.1.10:8080`, hoặc URL backend đã triển khai. Kết nối cả hai thiết bị vào cùng mạng khi dùng IPv4 nội bộ và cho phép cổng `8080` đi qua tường lửa trên mạng riêng. Có thể dùng `ipconfig` để xem IPv4. Biến `EXPO_PUBLIC_*` nằm trong bundle và chỉ dùng cho giá trị công khai.
-
-Nếu mở Expo Web qua IP LAN hoặc cổng khác, thêm đúng origin của **trang web** vào `CORS_ALLOWED_ORIGINS` trong `backend/.env`, ngăn cách bằng dấu phẩy, rồi khởi động lại backend. Mặc định cho phép `http://localhost:8081` và `http://127.0.0.1:8081`. Chọn **Kiểm tra kết nối** trên màn hình TripMind để gọi Actuator. Dùng `npm.cmd run typecheck` để kiểm tra TypeScript và `npm.cmd run build` để xuất Web ra `frontend-user/dist`.
-
-Bản đồ đọc `EXPO_PUBLIC_GEOAPIFY_MAP_KEY` từ `frontend-user/.env.local`. Dùng khóa bản đồ riêng, giới hạn theo origin hoặc referrer trong Geoapify và khởi động lại Expo sau khi thay đổi. Backend dùng `GEOAPIFY_API_KEY` cho tìm kiếm và định tuyến. Trên Expo Go, bản đồ chạy trong WebView. Khóa bản đồ cần cho phép yêu cầu từ môi trường WebView để tải được tile.
-
-Khi host bản build Web từ `frontend-user/dist`, cấu hình máy chủ trả `index.html` cho các đường dẫn trang của Expo Router để mở trực tiếp và tải lại trang chi tiết.
-
-## Database dùng chung
-
-Runtime dùng `ddl-auto=none` mặc định, `spring.sql.init.mode=never` và `spring.flyway.enabled=false`. Flyway chạy qua lệnh Maven riêng sau khi có phê duyệt. Sau khi áp dụng migration, profile `schema-validate` chuyển Hibernate sang `validate`. [Quy trình migration](docs/database/migration-strategy.md) · [Hợp đồng dữ liệu Admin](docs/database/admin-data-contract.md)
-
-## Làm việc nhóm với Git
-
-```bash
-git switch -c feat/ten-cong-viec
-git add <cac-file-can-commit>
-git commit -m "feat: mo ta thay doi"
-git push -u origin feat/ten-cong-viec
+```text
+EXPO_PUBLIC_API_URL=http://localhost:8080
 ```
 
-Tạo Pull Request để thành viên còn lại review trước khi merge. Thống nhất phân chia backend/frontend và quy ước nhánh trong nhóm. Không commit file môi trường, mật khẩu, token hoặc API key.
+`EXPO_PUBLIC_*` được đưa vào bundle frontend, vì vậy chỉ đặt giá trị công khai ở đây. Không đặt mật khẩu database, Gemini secret, Geoapify server key hoặc SMTP password vào frontend.
 
-## Tài liệu
+### 2. Cấu hình Backend và Supabase
 
-Thư mục [docs/](docs/) lưu tổng quan dự án, kiến trúc, thiết kế dữ liệu và API Contract dự thảo. [Tổng quan](docs/project-overview.md) · [Kiến trúc](docs/system-architecture.md) · [API Contract](docs/api-documentation.md)
+Từ thư mục gốc repository, tạo file cấu hình local:
+
+```cmd
+if not exist backend\.env copy backend\.env.example backend\.env
+```
+
+Mở **Supabase Dashboard → TripMind-DEV → Connect → Session Pooler** để lấy host, cổng, database và username. Backend chạy theo profile `supabase-runtime` cần file `backend\.env.runtime` chứa tài khoản runtime riêng. Tạo file bằng Notepad:
+
+```cmd
+notepad backend\.env.runtime
+```
+
+Nội dung mẫu (thay các giá trị trong ngoặc nhọn bằng thông tin lấy từ Dashboard hoặc đã cấu hình riêng):
+
+```dotenv
+TRIPMIND_RUNTIME_DB_URL=jdbc:postgresql://<SESSION_POOLER_HOST>:5432/postgres?sslmode=require
+TRIPMIND_RUNTIME_DB_USERNAME=tripmind_user_runtime.<PROJECT_REF>
+TRIPMIND_RUNTIME_DB_PASSWORD=<RUNTIME_DATABASE_PASSWORD>
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USERNAME=<GMAIL_ADDRESS>
+SMTP_PASSWORD=<GMAIL_APP_PASSWORD>
+EMAIL_FROM=<SAME_GMAIL_ADDRESS>
+EMAIL_FROM_NAME=TripMind
+EMAIL_NOTIFICATIONS_ENABLED=false
+```
+
+Nếu Supabase hiển thị username theo định dạng khác, dùng nguyên username trong mục **Session Pooler**. Tài khoản `tripmind_user_runtime` dành cho Backend; không dùng tài khoản Migration Owner để chạy ứng dụng.
+
+Trong `backend\.env`, điền các thiết lập dùng chung theo `backend\.env.example`, gồm JWT, CORS và các API tùy chọn. Script `start-dev.ps1` yêu cầu cấu hình SMTP trong cả `.env` và `.env.runtime`; dùng cùng một cấu hình SMTP và giữ `EMAIL_FROM` trùng `SMTP_USERNAME`. Cờ gửi email giữ `false` cho tới khi migration email đã được áp dụng và cấu hình được xác nhận.
+
+Các tích hợp tùy chọn:
+
+| Tính năng | Biến Backend | Ghi chú |
+| --- | --- | --- |
+| Geoapify | `GEOAPIFY_ENABLED`, `GEOAPIFY_API_KEY` | Khóa server đặt trong `backend/.env`. |
+| Gemini AI | `AI_PLANNER_ENABLED`, `GEMINI_API_KEY`, `GEMINI_MODEL` | Bật khi đã có khóa và kiểm tra quota của tài khoản nhà cung cấp. |
+| Bản đồ Geoapify trên frontend | `EXPO_PUBLIC_GEOAPIFY_MAP_KEY` trong `frontend-user/.env.local` | Đây là khóa công khai; giới hạn theo origin/referrer trong Geoapify. |
+| Thời tiết | Không cần API key trong ứng dụng | Frontend lấy dự báo từ Open-Meteo. |
+| Email | `SMTP_*`, `EMAIL_FROM`, `EMAIL_NOTIFICATIONS_ENABLED` | SMTP dùng STARTTLS. Tính năng cần cấu hình database/migration tương ứng. |
+
+Không commit `backend/.env`, `backend/.env.runtime`, `frontend-user/.env.local` hoặc bất kỳ password, token, API key nào.
+
+## Chạy ứng dụng
+
+### Cách nhanh trên PowerShell
+
+Sau khi đã cấu hình ba file local (`backend/.env`, `backend/.env.runtime`, `frontend-user/.env.local`) và cài `frontend-user/node_modules`, mở PowerShell tại thư mục gốc:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\start-dev.ps1
+```
+
+Script khởi động Backend bằng profile `supabase-runtime`, chờ health check thành công rồi mới mở Expo Web. Mặc định Frontend dùng cổng `8081`, Backend dùng `8080`. Script **không chạy migration** và không in secret ra terminal.
+
+### Chạy thủ công trong hai cửa sổ Command Prompt
+
+**Cửa sổ 1 — Backend:**
+
+```cmd
+cd /d <DUONG_DAN>\TripMind_DACN2\backend
+mvnw.cmd -Dspring-boot.run.profiles=supabase-runtime spring-boot:run
+```
+
+Ví dụ nếu project nằm tại `D:\TripMind_DACN2`, dùng `cd /d D:\TripMind_DACN2\backend`. Đợi Backend khởi động xong rồi mở cửa sổ CMD thứ hai.
+
+**Cửa sổ 2 — Frontend Web:**
+
+```cmd
+cd /d <DUONG_DAN>\TripMind_DACN2\frontend-user
+npm.cmd run web -- --port 8081
+```
+
+Mở `http://localhost:8081`. Nếu Expo báo cổng 8081 đang được dùng, có thể chạy trên 8082:
+
+```cmd
+npm.cmd run web -- --port 8082
+```
+
+Khi dùng cổng 8082, thêm `http://localhost:8082` và `http://127.0.0.1:8082` vào `CORS_ALLOWED_ORIGINS` trong `backend/.env`, cập nhật `APP_WEB_URL` thành `http://localhost:8082`, sau đó khởi động lại Backend.
+
+### Kiểm tra Backend
+
+```cmd
+curl.exe http://localhost:8080/actuator/health
+```
+
+Khi Backend và PostgreSQL sẵn sàng, endpoint trả trạng thái HTTP 200 và `UP`. `/api/health` chỉ xác nhận tiến trình API đang phản hồi; `/actuator/health` kiểm tra cả database.
+
+## Chạy trên điện thoại
+
+Điện thoại thật không thể gọi Backend qua `localhost`, vì địa chỉ đó trỏ vào chính điện thoại. Hãy kết nối máy tính và điện thoại vào cùng Wi-Fi, tìm IPv4 của máy tính bằng `ipconfig`, rồi sửa `EXPO_PUBLIC_API_URL` trong `frontend-user/.env.local`, ví dụ:
+
+```text
+EXPO_PUBLIC_API_URL=http://192.168.1.13:8080
+```
+
+Sau đó trong CMD:
+
+```cmd
+cd /d <DUONG_DAN>\TripMind_DACN2\frontend-user
+npm.cmd start -- --go --lan
+```
+
+Quét QR bằng Expo Go. Cho phép Node/Java qua Windows Firewall trên mạng Private nếu được hỏi. Android Emulator thường dùng `http://10.0.2.2:8080`; iOS Simulator thường có thể dùng `http://localhost:8080` trên macOS. Sau khi đổi `.env.local`, khởi động lại Expo để nạp cấu hình mới.
+
+## Kiểm tra và kiểm thử
+
+Chạy trong thư mục tương ứng:
+
+**Frontend:**
+
+```cmd
+cd /d <DUONG_DAN>\TripMind_DACN2\frontend-user
+npm.cmd run typecheck
+npm.cmd run test:weather
+npm.cmd run build
+```
+
+`npm.cmd run build` xuất bản Web vào `frontend-user/dist`.
+
+**Backend:**
+
+```cmd
+cd /d <DUONG_DAN>\TripMind_DACN2\backend
+mvnw.cmd test
+mvnw.cmd clean package
+```
+
+Một số kiểm thử tích hợp database cần PostgreSQL biệt lập và biến cấu hình riêng. Xem [Chiến lược database/migration](docs/database/migration-strategy.md) trước khi chạy kiểm thử hoặc tác vụ Flyway kết nối database dùng chung.
+
+## API
+
+- Backend User: `http://localhost:8080`; API nghiệp vụ bắt đầu bằng `/api/v1`.
+- Health tổng hợp: `GET /actuator/health`.
+- Liveness: `GET /api/health`.
+- Tài liệu endpoint: [docs/api-documentation.md](docs/api-documentation.md).
+- Kiểm kê API và tình trạng triển khai: [docs/API_INVENTORY.md](docs/API_INVENTORY.md).
+
+Tài liệu API có thể bao gồm endpoint dự kiến hoặc phần mở rộng; hãy xem trạng thái trong tài liệu và source trước khi tích hợp. Repository này không kèm Postman collection riêng. Có thể tạo request trong Postman bằng base URL `http://localhost:8080` và tham khảo các path trong tài liệu API.
+
+## Tài liệu hướng dẫn người dùng
+
+- [Chức năng và luồng User App](docs/USER_APP_FUNCTIONALITY_AND_FLOWS.md)
+- [Tổng quan dự án](docs/project-overview.md)
+- [Kiến trúc hệ thống](docs/system-architecture.md)
+- [Tài liệu API](docs/api-documentation.md)
+- [Chiến lược database và migration](docs/database/migration-strategy.md)
+- [Ghi nhận sẵn sàng demo](DEMO_READINESS_CHECKLIST.md)
+
+## Bảo mật và lưu ý dữ liệu
+
+- Chỉ Backend kết nối PostgreSQL. Frontend không được chứa credential database hoặc khóa API server.
+- Backend thông thường dùng tài khoản runtime. Migration Owner chỉ được dùng cho tác vụ migration đã được phê duyệt; ứng dụng không tự chạy Flyway khi khởi động.
+- Không commit `.env`, `.env.runtime`, `.env.local`, mật khẩu, token, dữ liệu tài khoản thật hoặc log có thông tin xác thực.
+- Giữ `EMAIL_NOTIFICATIONS_ENABLED=false` cho tới khi schema email, quyền runtime và SMTP được xác nhận.
+- Chi phí/quota của Gemini và Geoapify phụ thuộc gói nhà cung cấp và số request. Chỉ bật tích hợp khi đã kiểm tra hạn mức.
+- Ảnh từ Wikimedia Commons cần giữ tên tác giả, giấy phép và liên kết nguồn theo metadata của ảnh.
+
+## Đóng góp
+
+Tạo branch riêng cho thay đổi, commit phần cần thiết và mở Pull Request để thành viên còn lại review. Không đưa cấu hình cá nhân hoặc credential vào Pull Request.

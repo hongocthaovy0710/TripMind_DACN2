@@ -15,6 +15,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -73,5 +74,20 @@ class HealthSecurityTest {
                 .andExpect(header().doesNotExist("Access-Control-Allow-Origin"));
         mvc.perform(get("/actuator/env")).andExpect(status().isForbidden());
         mvc.perform(get("/api/trips")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void destinationResolutionRequiresAnAuthenticatedUser() throws Exception {
+        mvc.perform(post("/api/v1/places/destination").contentType("application/json")
+                        .content("{\"externalId\":\"0123456789abcdef\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    @Test
+    void tripEmailConfirmationRequiresAnAuthenticatedUser() throws Exception {
+        mvc.perform(post("/api/v1/trips/20000000-0000-4000-8000-000000000001/email-confirmation"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
     }
 }

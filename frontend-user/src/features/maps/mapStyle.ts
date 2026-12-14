@@ -10,6 +10,7 @@ export type MapSurfaceProps = {
   scope: string
   height: number
   mapKey: string
+  onMapError?: () => void
 }
 
 export const mapKey = process.env.EXPO_PUBLIC_GEOAPIFY_MAP_KEY?.trim() ?? ''

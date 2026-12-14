@@ -88,7 +88,7 @@ public class EditorialCatalogService {
         validateRegion(region);
         month(month);
         requireCatalog();
-        return catalog.seasonal(month,region,6);
+        return catalog.seasonal(month,region,24);
     }
 
     public Page<Template> templates(Long region, String q, int page, int size) {

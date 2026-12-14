@@ -1,8 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
-import { ArrowLeft, MapPin } from 'lucide-react-native'
+import { ArrowLeft } from 'lucide-react-native'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { StyleSheet, View, useWindowDimensions } from 'react-native'
-import { ActionLink, AppIcon, ResponsiveContainer } from '../../components/TripUI'
+import { ActionLink, ResponsiveContainer } from '../../components/TripUI'
 import { Text } from '../../components/Typography'
 import { CatalogMessage, EditorialHeading, EditorialPhoto } from '../catalog/EditorialUI'
 import { GeoapifyAttribution } from '../catalog/PlaceDetails'
@@ -305,7 +305,8 @@ function TemplatePreview({template}: {template: TemplateDetail}) {
 
 function PickerCard({ place, active, disabled, press }: { place: Picked; active: boolean; disabled: boolean; press: () => void }) {
   return <View style={styles.picker}>
-    {place.imageUrl ? <View style={styles.thumb}><EditorialPhoto url={place.imageUrl} height={66} /></View> : <View style={styles.pin}><AppIcon icon={MapPin} /></View>}
+    <View style={styles.thumb}><EditorialPhoto url={place.imageUrl} alt={place.name} height={66}
+      destination={{ name: place.name, region: place.region }} /></View>
     <View style={styles.main}><Text style={ui.label}>{place.name}</Text><Text style={ui.small}>{[place.region,place.ref.externalId?'Geoapify':'TripMind'].filter(Boolean).join(' · ')}</Text></View>
     <Chip label={active?'Đã chọn':'Chọn'} accessibleName={(active?'Bỏ chọn ':'Chọn ') + place.name}
       active={active} disabled={disabled} press={press} />

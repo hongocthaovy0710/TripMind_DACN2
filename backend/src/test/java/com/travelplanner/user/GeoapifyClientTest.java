@@ -29,7 +29,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class GeoapifyClientTest {
     private static final String MOCK_KEY = "server-test-key";
     private static final String FIXTURE = """
-            {"properties":{"place_id":"0123456789abcdef","name":"Điểm thử","country_code":"vn","lat":16,"lon":108,
+            {"properties":{"place_id":"0123456789abcdef","name":"Điểm thử","country":"Việt Nam","country_code":"vn","city":"Đà Nẵng","lat":16,"lon":108,
+            "timezone":{"name":"Asia/Ho_Chi_Minh"},
             "website":"https://example.invalid/?apiKey=server-test-key","categories":["natural"],
             "datasource":{"attribution":"© OpenStreetMap","raw":{"opening_hours":"Mo-Fr 08:00-16:00"}}}}
             """;
@@ -68,21 +69,36 @@ class GeoapifyClientTest {
     }
 
     @Test
-    void scopesPlacesByCategoryAndVietnamAndDropsDuplicateProviderIds() {
+    void scopesPlacesByCategoryAndDropsDuplicateProviderIds() {
         server.createContext("/", exchange -> reply(exchange, 200, RESPONSE));
         var places = client(Duration.ofSeconds(3)).search("", "Đà Nẵng", "NATURE");
         assertThat(places).hasSize(1);
         var place = places.get(0);
         assertThat(place.latitude()).isEqualTo(16);
+        assertThat(place.country()).isEqualTo("Việt Nam");
+        assertThat(place.countryCode()).isEqualTo("VN");
+        assertThat(place.timeZone()).isEqualTo("Asia/Ho_Chi_Minh");
         assertThat(place.website()).isNull();
         assertThat(place.openingHours()).isEqualTo("Mo-Fr 08:00-16:00");
         var geocode = requests.remove();
         assertThat(geocode.getPath()).isEqualTo("/v1/geocode/search");
-        assertThat(geocode.getQuery()).contains("countrycode:vn", "Đà Nẵng");
+        assertThat(geocode.getQuery()).contains("Đà Nẵng").doesNotContain("countrycode");
         var poi = requests.remove();
         assertThat(poi.getPath()).isEqualTo("/v2/places");
-        assertThat(poi.getQuery()).contains("categories=natural,leisure.park", "circle:108.0,16.0,15000", "countrycode:vn");
+        assertThat(poi.getQuery()).contains("categories=natural,leisure.park", "circle:108.0,16.0,15000", "limit=70")
+                .doesNotContain("countrycode");
         assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void searchesAndReturnsPlacesOutsideVietnam() {
+        String paris = FIXTURE.replace("\"country_code\":\"vn\"", "\"country_code\":\"fr\"")
+                .replace("Điểm thử", "Tour Eiffel");
+        server.createContext("/", exchange -> reply(exchange, 200, "{\"features\":[" + paris + "]}"));
+        var places = client(Duration.ofSeconds(3)).search("", "Paris", "HOTEL");
+        assertThat(places).hasSize(1).first().satisfies(place -> assertThat(place.name()).isEqualTo("Tour Eiffel"));
+        assertThat(requests.remove().getQuery()).doesNotContain("countrycode");
+        assertThat(requests.remove().getQuery()).contains("accommodation.hotel").doesNotContain("countrycode");
     }
 
     @Test
@@ -147,7 +163,7 @@ class GeoapifyClientTest {
         assertThat(route.distanceMeters()).isEqualTo(845);
         assertThat(route.durationSeconds()).isEqualTo(120.5);
         assertThat(route.legs()).hasSize(1);
-        assertThat(route.geometry().coordinates().getFirst().getFirst()).containsExactly(108.2, 16.0);
+        assertThat(route.geometry().coordinates().get(0).get(0)).containsExactly(108.2, 16.0);
         var request = requests.remove();
         assertThat(request.getPath()).isEqualTo("/v1/routing");
         assertThat(request.getQuery()).contains("waypoints=16.0,108.2|16.1,108.3", "mode=motorcycle", "units=metric",

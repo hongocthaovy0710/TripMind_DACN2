@@ -2,6 +2,11 @@ import api from './api'
 import type { Region } from './trips'
 
 export type RouteMode = 'CAR' | 'MOTORBIKE' | 'WALK' | 'BIKE'
+export type PlaceSuggestion = {
+  provider: 'geoapify'; externalId: string; name: string; address: string | null; region: string | null
+  latitude: number | null; longitude: number | null; categories: string[]; attribution: string | null
+  attributionUrl: string | null; country: string | null; countryCode: string | null; timeZone: string | null
+}
 export type Coordinate = [longitude: number, latitude: number]
 export type MapStop = {
   id: string; title: string; placeName: string | null; position: number; startsAt: string | null; status: string
@@ -23,6 +28,16 @@ export type DayRoute = {
 
 const tripPath = (id: string) => '/api/v1/trips/' + encodeURIComponent(id)
 export const mapService = {
+  async autocomplete(query: string, signal?: AbortSignal) {
+    return (await api.get<PlaceSuggestion[]>('/api/v1/places/autocomplete', {
+      params: { q: query }, signal, timeout: 8_000,
+    })).data
+  },
+  async resolveDestination(externalId: string) {
+    return (await api.post<{ regionId: number; place: PlaceSuggestion }>(
+      '/api/v1/places/destination', { externalId }, { timeout: 10_000 },
+    )).data
+  },
   async trip(id: string, signal: AbortSignal) {
     return (await api.get<TripMapData>(tripPath(id) + '/map', { signal })).data
   },

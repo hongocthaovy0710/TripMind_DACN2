@@ -1,3 +1,3 @@
-import { UpcomingPage } from '../../../pages/ModulePages'
+import { LocalPlaceFinder } from '../../../features/catalog/LocalPlaceFinder'
 
-export default function Screen() { return <UpcomingPage name="restaurants" /> }
+export default function Screen() { return <LocalPlaceFinder kind="FOOD" /> }

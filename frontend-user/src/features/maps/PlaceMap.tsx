@@ -25,7 +25,8 @@ export function PlaceMap({ name, address, latitude, longitude }: {
         <Chip label={open ? 'Ẩn bản đồ' : 'Xem trên bản đồ'} active={open} press={() => setOpen(value => !value)} />
         <DirectionsLink position={point.position} />
       </View>
-      {open && <MapCanvas points={points} selected={selected} select={setSelected} scope={name} height={350} />}
+      {open && <MapCanvas points={points} selected={selected} select={setSelected} scope={name} height={350}
+        fallback={{ destination: { name, region: address, latitude, longitude }, position: point.position }} />}
       {open && selected === name && <Text accessibilityLiveRegion="polite" style={styles.copy}>{name}{address ? ' · ' + address : ''}</Text>}
     </> : <Text style={styles.copy}>Địa điểm này chưa có dữ liệu vị trí.</Text>}
   </View>

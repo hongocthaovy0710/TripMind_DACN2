@@ -30,7 +30,8 @@ import java.util.concurrent.TimeoutException;
 public class GeoapifyClient implements PlaceProvider {
     private static final Map<String, String> CATEGORIES = Map.of(
             "", "tourism.sights", "CULTURE", "tourism.sights,museum", "NATURE", "natural,leisure.park",
-            "ENTERTAINMENT", "entertainment,leisure", "OTHER", "tourism.attraction");
+            "ENTERTAINMENT", "entertainment,leisure", "OTHER", "tourism.attraction",
+            "FOOD", "catering.restaurant", "HOTEL", "accommodation.hotel");
     private static final int MAX_DAILY_REQUEST_BUDGET = 300;
     private static final int MAX_REQUESTS_PER_SECOND = 2;
     private static final int VERIFIED_LIMIT = 200;
@@ -62,8 +63,8 @@ public class GeoapifyClient implements PlaceProvider {
         var anchor = anchors.get(0);
         if (anchor.longitude() == null || anchor.latitude() == null) return List.of();
         String center = anchor.longitude() + "," + anchor.latitude();
-        var params = new LinkedHashMap<>(Map.of("categories", CATEGORIES.get(category), "limit", "12",
-                "filter", "circle:" + center + ",15000|countrycode:vn", "bias", "proximity:" + center, "lang", "vi"));
+        var params = new LinkedHashMap<>(Map.of("categories", CATEGORIES.get(category), "limit", "70",
+                "filter", "circle:" + center + ",15000", "bias", "proximity:" + center, "lang", "vi"));
         if (!area.isEmpty() && !term.isEmpty()) params.put("name", term);
         return places(get("/v2/places", params).path("features"), true);
     }
@@ -74,7 +75,7 @@ public class GeoapifyClient implements PlaceProvider {
     }
 
     private List<ExternalPlace> geocode(String path, String term, int limit) {
-        return places(get(path, Map.of("text", term, "filter", "countrycode:vn", "lang", "vi",
+        return places(get(path, Map.of("text", term, "lang", "vi",
                 "limit", Integer.toString(limit), "format", "geojson")).path("features"), true);
     }
 
@@ -187,7 +188,7 @@ public class GeoapifyClient implements PlaceProvider {
             JsonNode p = feature.path("properties");
             String id = text(p, "place_id");
             String country = text(p, "country_code");
-            if (!validId(id) || (requireCountry && country == null) || (country != null && !country.equalsIgnoreCase("vn")))
+            if (!validId(id) || (requireCountry && country == null))
                 continue;
             String address = text(p, "formatted");
             String name = first(text(p, "name"), first(text(p, "address_line1"), address));
@@ -204,7 +205,9 @@ public class GeoapifyClient implements PlaceProvider {
                     first(text(p, "opening_hours"), text(original, "opening_hours")),
                     webLink(first(text(p, "website"), first(text(p.path("contact"), "website"), text(original, "website")))),
                     first(text(p.path("contact"), "phone"), first(text(p, "phone"), text(original, "phone"))),
-                    text(p.path("datasource"), "attribution"), webLink(text(p.path("datasource"), "url"))));
+                    text(p.path("datasource"), "attribution"), webLink(text(p.path("datasource"), "url")),
+                    text(p, "country"), country == null ? null : country.toUpperCase(java.util.Locale.ROOT),
+                    text(p.path("timezone"), "name")));
         }
         unique.forEach(this::remember);
         return List.copyOf(unique.values());

@@ -16,9 +16,9 @@ public final class PlannerRequests {
                               @NotNull @Positive Long regionId,
                               @NotNull LocalDate startDate, @NotNull LocalDate endDate,
                               @Min(1) @Max(100) int partySize, @NotNull Style travelStyle, @NotNull Mode transportMode,
-                              @Size(max = 12) List<@NotNull @Positive Long> interestIds,
+                              @Size(max = 100) List<@NotNull @Positive Long> interestIds,
                               @PositiveOrZero @Digits(integer = 15, fraction = 0) BigDecimal budgetAmount) {}
 
-    public record Generate(@NotNull UUID batchId, @NotEmpty @Size(max = 8)
+    public record Generate(@NotNull UUID batchId, @NotEmpty @Size(max = 49)
                            List<@NotNull @Positive Integer> candidateIds) {}
 }

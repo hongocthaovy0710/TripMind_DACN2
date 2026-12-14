@@ -12,6 +12,12 @@ export type Profile = {
   role: 'USER'
   status: 'ACTIVE'
   interestIds: string[]
+  emailVerified: boolean
+  emailVerificationRequired: boolean
+}
+export type NotificationPreferences = {
+  itineraryUpdatesEnabled: boolean; travelRemindersEnabled: boolean
+  weatherAlertsEnabled: boolean; reviewInvitesEnabled: boolean
 }
 
 export type LoginSession = { id: string; createdAt: string; expiresAt: string; current: boolean }
@@ -157,8 +163,11 @@ export const authService = {
   },
 
   async register(displayName: string, email: string, password: string) {
-    await transport.post('/api/v1/auth/register', { displayName, email, password })
+    return (await transport.post<Profile>('/api/v1/auth/register', { displayName, email, password })).data
   },
+
+  async resendVerification(email: string) { await transport.post('/api/v1/auth/resend-verification', { email }) },
+  async verifyEmail(token: string) { await transport.post('/api/v1/auth/verify-email', { token }) },
 
   async forgot(email: string) {
     await transport.post('/api/v1/auth/forgot-password', { email })
@@ -211,6 +220,13 @@ export const userService = {
 
   async sessions() {
     return (await api.get<LoginSession[]>('/api/v1/me/sessions')).data
+  },
+
+  async notificationPreferences() {
+    return (await api.get<NotificationPreferences>('/api/v1/me/notification-preferences')).data
+  },
+  async updateNotificationPreferences(value: NotificationPreferences) {
+    return (await api.put<NotificationPreferences>('/api/v1/me/notification-preferences', value)).data
   },
 
   async revoke(id: string) {

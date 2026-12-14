@@ -15,7 +15,16 @@ public final class AuthResponses {
     }
 
     public record Profile(UUID id, String email, String displayName, String avatarUrl, String bio,
-                          Account.Role role, Account.Status status, List<String> interestIds) {}
+                          Account.Role role, Account.Status status, List<String> interestIds,
+                          boolean emailVerified, boolean emailVerificationRequired) {
+        public Profile(UUID id,String email,String displayName,String avatarUrl,String bio,Account.Role role,
+                       Account.Status status,List<String> interestIds) {
+            this(id,email,displayName,avatarUrl,bio,role,status,interestIds,false,false);
+        }
+    }
+
+    public record NotificationPreferences(boolean itineraryUpdatesEnabled, boolean travelRemindersEnabled,
+                                          boolean weatherAlertsEnabled, boolean reviewInvitesEnabled) {}
 
     public record Session(UUID id, Instant createdAt, Instant expiresAt, boolean current) {}
 }

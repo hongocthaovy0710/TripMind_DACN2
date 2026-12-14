@@ -26,6 +26,7 @@ export type ActivityInput = {
 }
 export type Activity = ActivityInput & {
   id: string; position: number; source: 'MANUAL' | 'TEMPLATE' | 'AI'; placeName: string | null; overlaps: boolean
+  imageUrl?: string | null; imageAlt?: string | null
 }
 export type Day = { id: string; regionId: number; travelDate: string; timeZone: string; title: string | null; activities: Activity[] }
 export type TripDetail = {
@@ -47,6 +48,7 @@ export const tripService = {
     return (await api.get<Page<Summary>>(base, { params, signal })).data
   },
   async detail(id: string, signal: AbortSignal) { return (await api.get<TripDetail>(tripPath(id), { signal })).data },
+  async emailConfirmation(id: string) { await api.post(tripPath(id) + '/email-confirmation') },
   async create(input: TripInput) { return (await api.post<TripDetail>(base, input)).data },
   async update(id: string, input: TripInput) { return (await api.patch<TripDetail>(tripPath(id), input)).data },
   async status(id: string, status: TripStatus) { return (await api.patch<TripDetail>(tripPath(id) + '/status', { status })).data },

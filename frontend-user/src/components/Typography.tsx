@@ -3,7 +3,6 @@ import { BeVietnamPro_500Medium } from '@expo-google-fonts/be-vietnam-pro/500Med
 import { BeVietnamPro_600SemiBold } from '@expo-google-fonts/be-vietnam-pro/600SemiBold'
 import { BeVietnamPro_700Bold } from '@expo-google-fonts/be-vietnam-pro/700Bold'
 import { BeVietnamPro_800ExtraBold } from '@expo-google-fonts/be-vietnam-pro/800ExtraBold'
-import { PlayfairDisplay_500Medium_Italic } from '@expo-google-fonts/playfair-display/500Medium_Italic'
 import { useFonts } from 'expo-font'
 import { createContext, useContext, type ReactNode } from 'react'
 import {
@@ -16,8 +15,7 @@ export const brandFont = {
   medium: 'BeVietnamMedium',
   semibold: 'BeVietnamSemibold',
   bold: 'BeVietnamBold',
-  display: 'BeVietnamEditorial',
-  serif: 'PlayfairEditorialItalic',
+  display: 'BeVietnamDisplay',
 } as const
 
 const fontAssets = {
@@ -26,7 +24,6 @@ const fontAssets = {
   [brandFont.semibold]: BeVietnamPro_600SemiBold,
   [brandFont.bold]: BeVietnamPro_700Bold,
   [brandFont.display]: BeVietnamPro_800ExtraBold,
-  [brandFont.serif]: PlayfairDisplay_500Medium_Italic,
 }
 const ready = createContext(false)
 
@@ -40,9 +37,8 @@ export function useBrandFonts() { return useContext(ready) }
 export function useBrandFontStyle(style: StyleProp<TextStyle>): StyleProp<TextStyle> {
   const loaded = useBrandFonts()
   if (!loaded) return style
-  const { fontWeight, fontFamily, fontStyle } = StyleSheet.flatten(style) ?? {}
+  const { fontWeight, fontFamily } = StyleSheet.flatten(style) ?? {}
   if (fontFamily) return style
-  if (fontStyle === 'italic') return [style, { fontFamily: brandFont.serif, fontStyle: 'normal', fontWeight: 'normal' }]
   const weight = fontWeight === 'bold' ? 700 : Number(fontWeight) || 400
   const family = weight >= 800 ? brandFont.display : weight >= 700 ? brandFont.bold
     : weight >= 600 ? brandFont.semibold : weight >= 500 ? brandFont.medium : brandFont.regular

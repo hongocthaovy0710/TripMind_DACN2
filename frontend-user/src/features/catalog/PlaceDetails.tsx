@@ -1,5 +1,5 @@
 import { Link, useLocalSearchParams } from 'expo-router'
-import { ExternalLink, MapPin } from 'lucide-react-native'
+import { ExternalLink } from 'lucide-react-native'
 import { useCallback, useState, type ReactNode } from 'react'
 import { StyleSheet, View, useWindowDimensions } from 'react-native'
 import { AppIcon, Control, ResponsiveContainer } from '../../components/TripUI'
@@ -10,6 +10,7 @@ import { CatalogMessage, EditorialHeading, EditorialLink, EditorialPhoto, PlaceS
 import { useCatalogResource } from './useCatalogResource'
 import { TripPlaceAction } from '../trips/TripPlaceAction'
 import { PlaceMap } from '../maps/PlaceMap'
+import { DestinationImage } from './DestinationImage'
 
 // Phase 08.1 enrichment points. Match the stored pair before showing its source or arrival label.
 const verifiedLocations: Record<string, { latitude: number; longitude: number; marker: string } | undefined> = {
@@ -76,6 +77,7 @@ export function DestinationDetailPage() {
 export function ExternalDetailPage() {
   const { provider, externalId } = useLocalSearchParams<{ provider: string; externalId: string }>()
   const data = useCatalogResource(useCallback((signal: AbortSignal) => externalPlaceService.details(provider, externalId, signal), [provider, externalId]))
+  const { width } = useWindowDimensions()
   if (data.status !== 'ready') return <DetailLayout title="Địa điểm Geoapify">
     <CatalogMessage loading={data.status === 'loading'} message={data.status === 'loading' ? 'Đang tải chi tiết từ Geoapify…' : data.message}
       retry={data.status === 'error' && !data.missing ? data.retry : undefined} />
@@ -86,7 +88,8 @@ export function ExternalDetailPage() {
   const region = place.region === place.name ? null : place.region
   return <DetailLayout title={place.name} subtitle={[region, category, 'Geoapify'].filter(Boolean).join(' · ')}>
     <TripPlaceAction place={{externalId}} />
-    <View style={styles.placeholder}><AppIcon icon={MapPin} size={38} /><Text style={styles.copy}>Chưa có ảnh cho địa điểm này.</Text></View>
+    <DestinationImage destination={{ id: externalId, name: place.name, region: region || place.region, country: place.address?.split(',').map(part => part.trim()).filter(Boolean).at(-1), latitude: place.latitude, longitude: place.longitude }}
+      alt={`Ảnh ${place.name}`} style={{ width: '100%', height: width < 600 ? 240 : 380, borderRadius: 8 }} priority />
     <Location name={place.name} address={place.address} latitude={place.latitude} longitude={place.longitude} />
     {!!place.openingHours && <DetailSection title="Giờ mở cửa"><Text style={styles.copy}>{place.openingHours}</Text></DetailSection>}
     {!!(place.phone || place.website) && <DetailSection title="Liên hệ">

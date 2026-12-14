@@ -4,6 +4,7 @@ import com.travelplanner.user.dto.request.AuthRequests.Interests;
 import com.travelplanner.user.dto.request.AuthRequests.UpdateProfile;
 import com.travelplanner.user.dto.response.AuthResponses.Profile;
 import com.travelplanner.user.dto.response.AuthResponses.Session;
+import com.travelplanner.user.dto.response.AuthResponses.NotificationPreferences;
 import com.travelplanner.user.service.AuthService;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
@@ -47,6 +48,17 @@ public class MeController {
     public ResponseEntity<Void> revoke(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID sessionId) {
         auth.deleteSession(owner(jwt), sessionId);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/notification-preferences")
+    public ResponseEntity<NotificationPreferences> notificationPreferences(@AuthenticationPrincipal Jwt jwt) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(auth.notificationPreferences(owner(jwt)));
+    }
+
+    @PutMapping("/notification-preferences")
+    public ResponseEntity<NotificationPreferences> updateNotificationPreferences(@AuthenticationPrincipal Jwt jwt,
+            @RequestBody NotificationPreferences body) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(auth.updateNotificationPreferences(owner(jwt),body));
     }
 
     private static UUID owner(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }

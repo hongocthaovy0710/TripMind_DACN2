@@ -9,7 +9,9 @@ import { breakpoints, colors, fontWeight, layers, motion, radius, shadow, space 
 
 export function ResponsiveContainer({ children, style }: { children: ReactNode; style?: StyleProp<ViewStyle> }) {
   const { width } = useWindowDimensions()
-  return <View style={[styles.container, width < breakpoints.compact && styles.compactContainer, style]}>{children}</View>
+  const gutter = width < 480 ? 16 : width < breakpoints.tablet ? 20 : width < breakpoints.desktop ? 24
+    : width < 1440 ? 32 : width < 1920 ? 48 : 64
+  return <View style={[styles.container, { paddingHorizontal: gutter }, style]}>{children}</View>
 }
 
 export function AppIcon({ icon: Icon, color = colors.primary, size = 21 }: { icon: LucideIcon; color?: string; size?: number }) {
@@ -23,7 +25,9 @@ type ControlProps = Omit<PressableProps, 'style'> & { style?: StyleProp<ViewStyl
 export function Control({ style, hoveredStyle, onFocus, onBlur, onHoverIn, onHoverOut, ...props }: ControlProps) {
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
-  const webTransition = Platform.OS === 'web' ? { transition: `background-color ${motion.quick}ms ease` } : undefined
+  const webTransition = Platform.OS === 'web'
+    ? { transition: `background-color ${motion.quick}ms ease, transform ${motion.quick}ms ease, box-shadow ${motion.quick}ms ease, border-color ${motion.quick}ms ease` }
+    : undefined
   return <Pressable
     {...props}
     onHoverIn={event => { setHovered(true); onHoverIn?.(event) }}
@@ -43,14 +47,14 @@ export function IconButton({ icon, label, onPress, expanded }: {
   </Control>
 }
 
-export function AppLogo({ inverse = false }: { inverse?: boolean }) {
+export function AppLogo({ inverse = false, light = false }: { inverse?: boolean; light?: boolean }) {
   return <Link href="/" asChild>
     <Control accessibilityRole="link" accessibilityLabel="TripMind · Trang chủ" style={styles.logo}
-      hoveredStyle={inverse ? styles.logoHoverInverse : styles.hovered}>
-      <View style={[styles.mark, inverse && styles.markInverse]}>
-        <AppIcon icon={Compass} color={inverse ? colors.dark : colors.paper} size={22} />
+      hoveredStyle={inverse || light ? styles.logoHoverInverse : styles.hovered}>
+      <View style={[styles.mark, (inverse || light) && styles.markInverse]}>
+        <AppIcon icon={Compass} color={inverse || light ? colors.dark : colors.paper} size={22} />
       </View>
-      <Text style={[styles.logotype, inverse && styles.textInverse]}>TripMind</Text>
+      <Text style={[styles.logotype, (inverse || light) && styles.textInverse]}>TripMind</Text>
     </Control>
   </Link>
 }
@@ -171,8 +175,7 @@ export function Toast({ message, onDismiss }: { message: string; onDismiss: () =
 }
 
 const styles = StyleSheet.create({
-  container: { width: '100%', maxWidth: 1328, alignSelf: 'center', paddingHorizontal: space.xl },
-  compactContainer: { paddingHorizontal: space.md },
+  container: { width: '100%', alignSelf: 'center' },
   hovered: { backgroundColor: colors.tint },
   focused: { outlineColor: colors.highlight, outlineWidth: 2, outlineStyle: 'solid', outlineOffset: 2 },
   iconButton: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control },

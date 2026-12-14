@@ -63,16 +63,17 @@ public class AiPlannerService {
             throw ApiException.validation("Danh sách điểm ghé không hợp lệ. Hãy chọn từ kết quả của chuyến đi này.");
         if (chosen.size() < days)
             throw ApiException.validation("Hãy chọn ít nhất một điểm ghé cho mỗi ngày.");
+        if (chosen.size() > PlannerCandidateCollector.maximumSelectedStops(days, prefs.travelStyle()))
+            throw ApiException.validation("Số điểm đã chọn vượt nhịp độ phù hợp. Hãy bỏ bớt điểm hoặc chọn lịch trình nhiều hoạt động hơn.");
         provider.checkAvailable();
         if (!generationSlots.tryAcquire())
             throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "AI_BUSY", "Đang có nhiều yêu cầu tạo lịch trình. Hãy thử lại sau.");
         try {
-            var points = chosen.stream().map(PlannerCandidateCollector.Entry::coordinate).toList();
-            List<Cell> routes = chosen.size() == days ? List.of() : matrix.matrix(points, points, prefs.transportMode());
             var places = chosen.stream().map(entry -> new AiProvider.Place(entry.view().id(), entry.view().name(),
-                    entry.view().category(), entry.visitMinutes())).toList();
+                    entry.view().category(), entry.visitMinutes(), entry.view().latitude(), entry.view().longitude())).toList();
             var layout = provider.plan(new AiProvider.Input(days, prefs.travelStyle(), prefs.transportMode(),
-                    prefs.partySize(), prefs.budgetAmount(), batch.interests(), places, routes));
+                    prefs.partySize(), prefs.budgetAmount(), batch.interests(), places));
+            List<Cell> routes = routeEdges(chosen, layout, days, prefs.travelStyle(), prefs.transportMode());
             var validated = validator.validate(prefs, days, chosen, routes, layout);
             var index = new HashMap<Integer, PlannerCandidateCollector.Entry>();
             chosen.forEach(entry -> index.put(entry.view().id(), entry));
@@ -101,9 +102,58 @@ public class AiPlannerService {
 
     private static int dayCount(Preferences prefs) {
         long days = ChronoUnit.DAYS.between(prefs.startDate(), prefs.endDate()) + 1;
-        if (prefs.startDate().getYear() < 1900 || prefs.endDate().getYear() > 9999 || days < 1 || days > 5)
-            throw ApiException.validation("Hãy chọn khoảng ngày hợp lệ từ 1 đến 5 ngày.");
+        if (prefs.startDate().getYear() < 1900 || prefs.endDate().getYear() > 9999 || days < 1 || days > 7)
+            throw ApiException.validation("Hãy chọn khoảng ngày hợp lệ từ 1 đến 7 ngày.");
         return (int) days;
+    }
+
+    private List<Cell> routeEdges(List<PlannerCandidateCollector.Entry> selected, AiProvider.Layout layout,
+                                  int days, com.travelplanner.user.dto.request.TripRequests.Style style,
+                                  com.travelplanner.user.service.place.RoutingProvider.Mode mode) {
+        if (layout == null || layout.days() == null || layout.days().size() != days) throw invalidLayout();
+        int stopsPerDay = switch (style) { case RELAXED -> 3; case BALANCED -> 5; case PACKED -> 7; };
+        var selectedIndex = new HashMap<Integer, Integer>();
+        for (int i = 0; i < selected.size(); i++) selectedIndex.put(selected.get(i).view().id(), i);
+        var used = new HashSet<Integer>();
+        var dayIndices = new ArrayList<List<Integer>>();
+        for (int day = 0; day < days; day++) {
+            var proposed = layout.days().get(day);
+            if (proposed == null || proposed.day() != day + 1 || proposed.candidateIds() == null
+                    || proposed.candidateIds().isEmpty() || proposed.candidateIds().size() > stopsPerDay)
+                throw invalidLayout();
+            var indices = new ArrayList<Integer>();
+            for (Integer candidateId : proposed.candidateIds()) {
+                Integer index = candidateId == null ? null : selectedIndex.get(candidateId);
+                if (index == null || !used.add(candidateId)) throw invalidLayout();
+                indices.add(index);
+            }
+            dayIndices.add(List.copyOf(indices));
+        }
+        if (used.size() != selected.size()) throw invalidLayout();
+
+        var routes = new ArrayList<Cell>();
+        for (var indices : dayIndices) {
+            if (indices.size() < 2) continue;
+            var sources = indices.subList(0, indices.size() - 1).stream()
+                    .map(index -> selected.get(index).coordinate()).toList();
+            var targets = indices.subList(1, indices.size()).stream()
+                    .map(index -> selected.get(index).coordinate()).toList();
+            var dayMatrix = matrix.matrix(sources, targets, mode);
+            for (int stop = 0; stop < indices.size() - 1; stop++) {
+                final int diagonal = stop;
+                Cell edge = dayMatrix.stream().filter(cell -> cell.sourceIndex() == diagonal
+                        && cell.targetIndex() == diagonal).findFirst().orElse(null);
+                if (edge == null) throw invalidLayout();
+                routes.add(new Cell(indices.get(stop), indices.get(stop + 1), edge.status(),
+                        edge.distanceMeters(), edge.durationSeconds()));
+            }
+        }
+        return List.copyOf(routes);
+    }
+
+    private static ApiException invalidLayout() {
+        return new ApiException(HttpStatus.BAD_GATEWAY, "AI_ITINERARY_INVALID",
+                "AI chưa sắp xếp được các điểm trong thời gian phù hợp. Hãy giảm số điểm đã chọn hoặc điều chỉnh nhịp độ.");
     }
 
     private static final class Drafts<T> {
@@ -113,7 +163,10 @@ public class AiPlannerService {
         synchronized void put(UUID id, UUID owner, Instant expires, T value) {
             entries.values().removeIf(entry -> !entry.expires().isAfter(Instant.now()));
             entries.put(id, new Owned<>(owner, expires, value));
-            if (entries.size() > 128) entries.pollFirstEntry();
+            if (entries.size() > 128) {
+                var oldest = entries.keySet().iterator();
+                if (oldest.hasNext()) entries.remove(oldest.next());
+            }
         }
 
         synchronized T get(UUID id, UUID owner) {

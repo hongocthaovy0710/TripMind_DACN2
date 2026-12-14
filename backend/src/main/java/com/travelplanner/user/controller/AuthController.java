@@ -98,6 +98,21 @@ public class AuthController {
         mailer.submit(email);
     }
 
+    @PostMapping("/resend-verification")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    public void resendVerification(@Valid @RequestBody Forgot body, HttpServletRequest request) {
+        String email=AuthService.email(body.email());
+        limiter.check("verify-resend",request.getRemoteAddr(),email,5,2);
+        auth.resendVerification(email);
+    }
+
+    @PostMapping("/verify-email")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void verifyEmail(@RequestBody java.util.Map<String,String> body,HttpServletRequest request) {
+        limiter.check("verify",request.getRemoteAddr(),null,10,0);
+        auth.verifyEmail(body==null?null:body.get("token"));
+    }
+
     @PostMapping("/reset-password")
     public ResponseEntity<Void> reset(@Valid @RequestBody Reset body, HttpServletRequest request) {
         boolean web = webClient(request);
