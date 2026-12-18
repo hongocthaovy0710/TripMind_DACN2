@@ -94,6 +94,7 @@ function PlaceResult({ place }: { place: ExternalPlace }) {
     {!!place.address && <Text style={styles.body}>{place.address}</Text>}
     {!!place.openingHours && <View style={styles.detailRow}><AppIcon icon={Clock3} color={editorial.green} size={15} /><Text style={styles.detailText}>{place.openingHours}</Text></View>}
     <View style={styles.actions}>
+      <FavoriteButton place={{ externalId: place.externalId }} name={place.name} />
       <Link href={{ pathname: '/destinations/external/[provider]/[externalId]', params: { provider: place.provider, externalId: place.externalId } }} asChild>
         <Control accessibilityRole="link" style={styles.detailButton} hoveredStyle={styles.detailHover}>
           <Text style={styles.detailButtonText}>Xem chi tiết</Text><AppIcon icon={ArrowUpRight} size={16} color={editorial.forest} />
@@ -150,3 +151,4 @@ const styles = StyleSheet.create({
   detailHover: { backgroundColor: colors.tint },
   detailButtonText: { color: editorial.forest, fontWeight: fontWeight.semibold, fontSize: 13 },
 })
+import { FavoriteButton } from './Favorites'

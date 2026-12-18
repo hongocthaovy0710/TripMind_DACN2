@@ -11,4 +11,6 @@ public interface UserProfileRepository extends Repository<UserProfile, UUID> {
     Optional<UserProfile> findById(UUID accountId);
 
     UserProfile save(UserProfile profile);
+
+    void flush();
 }

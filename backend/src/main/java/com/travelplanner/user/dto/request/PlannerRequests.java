@@ -21,4 +21,5 @@ public final class PlannerRequests {
 
     public record Generate(@NotNull UUID batchId, @NotEmpty @Size(max = 49)
                            List<@NotNull @Positive Integer> candidateIds) {}
+    public record Save(@NotNull @Size(max = 49) List<@NotNull @Positive Integer> visitedCandidateIds) {}
 }

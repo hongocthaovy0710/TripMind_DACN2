@@ -7,6 +7,7 @@ import { AppIcon, Control } from '../../components/TripUI'
 import type { Place, Template } from '../../services/catalog'
 import { colors, editorial, fontWeight, space } from '../../theme'
 import { DestinationImage, type DestinationRef } from './DestinationImage'
+import { FavoriteButton } from './Favorites'
 
 export function EditorialLink({ href, label, filled = false, light = false }: {
   href: Href; label: string; filled?: boolean; light?: boolean
@@ -55,6 +56,7 @@ export function PlaceStory({ place, height = 240, priority = false }: { place: P
         </View>
       </Control>
     </Link>
+    <View style={styles.storyFavorite}><FavoriteButton place={{ placeId: place.id }} name={place.name} /></View>
   </View>
 }
 
@@ -102,6 +104,7 @@ const styles = StyleSheet.create({
   sectionHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: space.sm },
   photo: { backgroundColor: editorial.sand, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 3 },
   story: { gap: space.sm, minWidth: 0 },
+  storyFavorite: { position: 'absolute', top: space.sm, right: space.sm },
   storyLink: { gap: space.xs, borderRadius: 4, overflow: 'hidden' },
   storyRow: { flexDirection: 'row', justifyContent: 'space-between', gap: space.sm, alignItems: 'center' },
   storyBody: { gap: space.xs, padding: space.sm, minWidth: 0, flex: 1 },

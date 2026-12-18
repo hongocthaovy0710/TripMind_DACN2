@@ -1,0 +1,3 @@
+id,country_code,parent_region_id,kind,code,name,time_zone,map_key,is_active
+1,VN,,PROVINCE,VN-DEMO,Vùng Demo TripMind,Asia/Ho_Chi_Minh,tripmind-demo,t
+2,VN,1,LOCALITY,VN-DEMO-CENTER,Trung tâm Demo,Asia/Ho_Chi_Minh,,t

@@ -24,8 +24,9 @@ export function MapCanvas(props: MapCanvasProps) {
     return props.fallback
       ? <ImageMapFallback {...props.fallback} height={props.height} message="Chưa có tọa độ đủ chính xác để hiển thị bản đồ." />
       : <MapNotice height={props.height} message="Chưa có địa điểm có tọa độ để hiển thị." />
-  if (failed && props.fallback)
-    return <ImageMapFallback {...props.fallback} height={props.height} message="Bản đồ tạm thời không khả dụng." retry={retry} />
+  if (failed) return props.fallback
+    ? <ImageMapFallback {...props.fallback} height={props.height} message="Bản đồ tạm thời không khả dụng." retry={retry} />
+    : <MapNotice height={props.height} message="Bản đồ tạm thời không khả dụng." retry={retry} />
   if (!mapKey)
     return props.fallback
       ? <ImageMapFallback {...props.fallback} height={props.height} message="Bản đồ chưa được cấu hình. Ảnh điểm đến và chỉ đường vẫn khả dụng." />
@@ -66,10 +67,13 @@ function ImageMapFallback({ destination, preferredUrl, position, height, message
   </View>
 }
 
-export function MapNotice({ height, message, loading }: { height: number; message: string; loading?: boolean }) {
+export function MapNotice({ height, message, loading, retry }: { height: number; message: string; loading?: boolean; retry?: () => void }) {
   return <View accessibilityLiveRegion="polite" style={[styles.empty, { minHeight: height }]}>
     {loading && <ActivityIndicator color={colors.primary} />}
     <Text style={styles.copy}>{message}</Text>
+    {retry && <Control accessibilityRole="button" onPress={retry} style={styles.retryButton}>
+      <AppIcon icon={RefreshCw} size={16} /><Text style={styles.retryText}>Thử tải lại bản đồ</Text>
+    </Control>}
   </View>
 }
 

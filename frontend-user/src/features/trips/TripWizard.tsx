@@ -11,6 +11,7 @@ import { destinationService, externalPlaceService, recommendationService, tripTe
 import { tripError, tripService, type PartyType, type PlaceRef, type Transport, type TravelStyle, type TripDetail, type TripInput } from '../../services/trips'
 import { colors, space } from '../../theme'
 import { addDays, Chip, DateField, dateLabel, Field, Message, moneyLabel, moneyPattern, paces, parties, today, transports, tripDays, ui, validDate } from './TripControls'
+import { requestId } from '../../utils/requestId'
 
 type Picked = { ref: PlaceRef; name: string; region: string | null; imageUrl: string | null }
 type Draft = { title: string; start: string; end: string; size: string; party?: PartyType; names: string[];
@@ -19,16 +20,6 @@ const steps = ['Điểm đến', 'Thời gian', 'Thành viên', 'Ngân sách và
 const empty = (date: string): Draft => ({ title:'',start:date,end:date,size:'1',party:'SOLO',names:[],regions:[],interests:[],budget:'',notes:'',places:[] })
 const refKey = (ref: PlaceRef) => ref.placeId ?? ref.externalId
 const asKeys = <T extends string>(value: Record<T,string>) => Object.keys(value) as T[]
-
-function requestId() {
-  const bytes = new Uint8Array(16)
-  if (globalThis.crypto?.getRandomValues) globalThis.crypto.getRandomValues(bytes)
-  else for (let i=0; i<bytes.length; i++) bytes[i] = Math.floor(Math.random()*256)
-  bytes[6] = (bytes[6] & 15) | 64
-  bytes[8] = (bytes[8] & 63) | 128
-  const hex = Array.from(bytes, value => value.toString(16).padStart(2,'0')).join('')
-  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-')
-}
 
 export function CreateTripPage() {
   const { template, place, external } = useLocalSearchParams<{ template?: string; place?: string; external?: string }>()

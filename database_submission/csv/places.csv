@@ -1,0 +1,3 @@
+id,region_id,category_id,kind,slug,name,description,address,latitude,longitude,time_zone,price_from,price_to,currency_code,price_unit,visit_minutes,hotel_stars,popularity_score,status,created_at,updated_at
+20000000-0000-4000-8000-000000000001,1,2,ATTRACTION,vuon-may-demo,Vườn Mây Demo,Điểm tham quan hư cấu dùng để minh họa dữ liệu.,,21.040000,105.840000,,,,,,,,12,PUBLISHED,2026-12-15 02:35:35.34105+00,2026-12-15 02:35:35.34105+00
+20000000-0000-4000-8000-000000000002,1,9,RESTAURANT,quan-gio-demo,Quán Gió Demo,,,,,,,,,,,,0,PUBLISHED,2026-12-15 02:35:35.34105+00,2026-12-15 02:35:35.34105+00

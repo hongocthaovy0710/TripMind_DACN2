@@ -1,5 +1,5 @@
 import type { Href } from 'expo-router'
-import { CalendarDays, CloudSun, Compass, Heart, House, Route, Settings, Sparkles, UserRound } from 'lucide-react-native'
+import { CalendarDays, CloudSun, Compass, Heart, House, Settings, Sparkles, UserRound } from 'lucide-react-native'
 
 export const primaryLinks = [
   { route: '/', title: 'Trang chủ', icon: House },
@@ -10,9 +10,7 @@ export const primaryLinks = [
 
 export const accountLinks = [
   { route: '/profile', title: 'Trang cá nhân', icon: UserRound },
-  { route: '/trips', title: 'Chuyến đi của tôi', icon: CalendarDays },
   { route: '/favorites', title: 'Địa điểm yêu thích', icon: Heart },
-  { route: '/travel-history', title: 'Lịch sử du lịch', icon: Route },
   { route: '/settings', title: 'Cài đặt tài khoản', icon: Settings },
 ] as const
 
@@ -32,7 +30,7 @@ export function isActiveRoute(pathname: string, route: string) {
 
 export function safeReturnTo(candidate: unknown): Href | undefined {
   if (typeof candidate !== 'string') return
-  if (/^\/(?:ai-planner|profile(?:\/(?:edit|change-password|sessions))?|favorites|travel-history|settings|trips(?:\/[A-Za-z0-9_-]{1,100}(?:\/edit)?)?|destinations\/[A-Za-z0-9_-]{1,160}|destinations\/external\/geoapify\/[a-f0-9]{16,512}|itinerary-templates\/[A-Za-z0-9_-]{1,160})$/.test(candidate)) {
+  if (/^\/(?:ai-planner|profile(?:\/(?:edit|change-password|sessions|travel-map))?|favorites|travel-history|settings|trips(?:\/[A-Za-z0-9_-]{1,100}(?:\/edit)?)?|destinations\/[A-Za-z0-9_-]{1,160}|destinations\/external\/geoapify\/[a-f0-9]{16,512}|itinerary-templates\/[A-Za-z0-9_-]{1,160})$/.test(candidate)) {
     return candidate as Href
   }
 }

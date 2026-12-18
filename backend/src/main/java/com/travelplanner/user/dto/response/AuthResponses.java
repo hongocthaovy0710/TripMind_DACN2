@@ -16,11 +16,21 @@ public final class AuthResponses {
 
     public record Profile(UUID id, String email, String displayName, String avatarUrl, String bio,
                           Account.Role role, Account.Status status, List<String> interestIds,
-                          boolean emailVerified, boolean emailVerificationRequired) {
+                          boolean emailVerified, boolean emailVerificationRequired, Instant joinedAt,
+                          String phoneNumber, String residence, String preferredLanguage, boolean extendedProfileAvailable,
+                          Instant profileUpdatedAt, Instant emailVerifiedAt) {
         public Profile(UUID id,String email,String displayName,String avatarUrl,String bio,Account.Role role,
                        Account.Status status,List<String> interestIds) {
             this(id,email,displayName,avatarUrl,bio,role,status,interestIds,false,false);
         }
+
+        public Profile(UUID id,String email,String displayName,String avatarUrl,String bio,Account.Role role,
+                       Account.Status status,List<String> interestIds,boolean emailVerified,boolean emailVerificationRequired) {
+            this(id,email,displayName,avatarUrl,bio,role,status,interestIds,emailVerified,emailVerificationRequired,
+                    null,null,null,null,false,null,null);
+        }
+
+        @Override public String toString() { return "Profile[redacted]"; }
     }
 
     public record NotificationPreferences(boolean itineraryUpdatesEnabled, boolean travelRemindersEnabled,

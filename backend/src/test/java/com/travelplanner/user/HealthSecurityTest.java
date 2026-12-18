@@ -10,7 +10,9 @@ import com.travelplanner.user.repository.AuthSessionRepository;
 import com.travelplanner.user.repository.EditorialCatalogRepository;
 import com.travelplanner.user.repository.TripDataRepository;
 import com.travelplanner.user.service.AuthService;
+import com.travelplanner.user.service.FavoriteService;
 import com.travelplanner.user.service.TripService;
+import com.travelplanner.user.service.TripToolsService;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -36,6 +38,8 @@ class HealthSecurityTest {
     @MockitoBean private AuthService auth;
     @MockitoBean private TripDataRepository tripData;
     @MockitoBean private TripService trips;
+    @MockitoBean private FavoriteService favorites;
+    @MockitoBean private TripToolsService tripTools;
 
     @Autowired
     private MockMvc mvc;

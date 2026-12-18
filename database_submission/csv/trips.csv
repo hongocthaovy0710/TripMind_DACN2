@@ -1,0 +1,2 @@
+id,owner_id,source_template_id,title,start_date,end_date,party_size,travel_style,transport_mode,status,currency_code,budget_amount,version,completed_at,archived_at,deleted_at,created_at,updated_at,notes,party_type,client_request_id,request_hash
+40000000-0000-4000-8000-000000000001,10000000-0000-4000-8000-000000000001,30000000-0000-4000-8000-000000000001,Chuyến đi cuối tuần Demo,2027-01-16,2027-01-16,2,BALANCED,WALK,PLANNED,VND,500000.0000,0,,,,2026-12-15 02:35:35.34105+00,2026-12-15 02:35:35.34105+00,Ghi chú hư cấu.,FRIENDS,,

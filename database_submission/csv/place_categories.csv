@@ -1,0 +1,11 @@
+id,kind,code,name,is_active
+1,ATTRACTION,CULTURE,Văn hóa và di sản,t
+2,ATTRACTION,NATURE,Thiên nhiên,t
+3,ATTRACTION,ENTERTAINMENT,Giải trí,t
+4,ATTRACTION,OTHER,Điểm tham quan khác,t
+5,HOTEL,HOTEL,Khách sạn,t
+6,HOTEL,RESORT,Khu nghỉ dưỡng,t
+7,HOTEL,OTHER,Lưu trú khác,t
+8,RESTAURANT,RESTAURANT,Nhà hàng,t
+9,RESTAURANT,CAFE,Quán cà phê,t
+10,RESTAURANT,OTHER,Ăn uống khác,t

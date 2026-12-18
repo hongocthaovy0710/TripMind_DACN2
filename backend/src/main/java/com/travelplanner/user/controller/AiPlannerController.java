@@ -2,6 +2,7 @@ package com.travelplanner.user.controller;
 
 import com.travelplanner.user.dto.request.PlannerRequests.Generate;
 import com.travelplanner.user.dto.request.PlannerRequests.Preferences;
+import com.travelplanner.user.dto.request.PlannerRequests.Save;
 import com.travelplanner.user.dto.response.PlannerResponses.Batch;
 import com.travelplanner.user.dto.response.PlannerResponses.Proposal;
 import com.travelplanner.user.dto.response.TripResponses.Details;
@@ -13,6 +14,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -39,8 +41,9 @@ public class AiPlannerController {
     }
 
     @PostMapping("/proposals/{id}/save")
-    public Details save(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, HttpServletRequest http) {
+    public Details save(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id,
+                        @Valid @RequestBody(required = false) Save request, HttpServletRequest http) {
         limiter.check("planner-save", http.getRemoteAddr(), jwt.getSubject(), 20, 8);
-        return planner.save(UUID.fromString(jwt.getSubject()), id);
+        return planner.save(UUID.fromString(jwt.getSubject()), id, request == null ? List.of() : request.visitedCandidateIds());
     }
 }

@@ -65,7 +65,7 @@ public class PlannerCandidateCollector {
         for (var p : catalog) {
             if (!Coordinate.valid(p.latitude(), p.longitude()) || !seenNames.add(nameKey(p.name()))) continue;
             var view = new Candidate(results.size() + 1, p.name(), p.address(), "tripmind", p.category(),
-                    p.latitude(), p.longitude(), null);
+                    p.latitude(), p.longitude(), null, p.id(), null);
             results.add(new Entry(view, p.id(), null, p.visitMinutes() == null ? visit : p.visitMinutes()));
             if (results.size() == target) break;
         }
@@ -78,7 +78,7 @@ public class PlannerCandidateCollector {
                             || !isTourismPlace(p)
                             || !seenNames.add(nameKey(p.name()))) continue;
                     var view = new Candidate(results.size() + 1, p.name(), p.address(), "geoapify", category(p),
-                            p.latitude(), p.longitude(), p.attribution());
+                            p.latitude(), p.longitude(), p.attribution(), null, p.externalId());
                     results.add(new Entry(view, null, p, visit));
                     if (results.size() == target) break;
                 }

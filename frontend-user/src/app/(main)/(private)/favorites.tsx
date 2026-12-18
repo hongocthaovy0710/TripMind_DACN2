@@ -1,3 +1,1 @@
-import { UpcomingPage } from '../../../pages/ModulePages'
-
-export default function Screen() { return <UpcomingPage name="favorites" /> }
+export { FavoritesPage as default } from '../../../features/catalog/FavoritesPage'

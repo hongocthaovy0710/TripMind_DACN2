@@ -5,12 +5,25 @@ import { authService, errorMessage, userService, type LoginSession } from '../..
 import { useSession } from './useSession'
 import { safeReturnTo } from '../../navigation/routes'
 import { InterestEditor } from '../catalog/InterestEditor'
+import { recommendationService } from '../../services/catalog'
+import { tripService } from '../../services/trips'
+import { useCatalogResource } from '../catalog/useCatalogResource'
+import { CatalogMessage } from '../catalog/EditorialUI'
+import { Chip, ui } from '../trips/TripControls'
 import {
   AppButton, AppCard, AppText, AppTextInput, AuthLayout, Avatar, FormError, FormSuccess,
   LoadingIndicator, PasswordInput, TextLink, layoutStyles,
 } from './ui'
 
 const validEmail = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()) && email.trim().length <= 254
+function validOptionalPhone(value: string) {
+  const input = value.trim()
+  if (!input) return true
+  if (input.length > 40 || !/^[+0-9 ()-]+$/.test(input)) return false
+  const phone = input.replace(/[ ()-]/g, '')
+  if (/^0[1-9][0-9]{8,9}$/.test(phone)) return true
+  return phone.startsWith('+84') ? /^\+84[1-9][0-9]{8,9}$/.test(phone) : /^\+[1-9][0-9]{7,14}$/.test(phone)
+}
 const utf8Size = (value: string) => Array.from(value).reduce((length, character) => {
   const point = character.codePointAt(0) ?? 0
   return length + (point < 128 ? 1 : point < 2048 ? 2 : point < 65536 ? 3 : 4)
@@ -243,17 +256,60 @@ export function ProfileScreen() {
   const { profile } = useSession()
   const router = useRouter()
   const action = useAction()
+  const [verificationRequested, setVerificationRequested] = useState(false)
+  const statistics = useCatalogResource(tripService.statistics)
+  const interests = useCatalogResource(recommendationService.interests)
   if (!profile) return <LoadingIndicator />
+  const selected = interests.status === 'ready' ? interests.data.filter(interest => profile.interestIds.includes(interest.id)) : []
   return <AuthLayout account title="Hồ sơ của bạn">
     <View style={layoutStyles.formStack}>
       <AppCard>
         <Avatar name={profile.displayName} url={profile.avatarUrl} />
         <AppText kind="label">{profile.displayName}</AppText>
-        <AppText>{profile.email}</AppText>
         {!!profile.bio && <AppText>{profile.bio}</AppText>}
+        {!!profile.joinedAt && <AppText>Tham gia {new Date(profile.joinedAt).toLocaleDateString('vi-VN')}</AppText>}
+        {!!profile.profileUpdatedAt && <AppText>Cập nhật {new Date(profile.profileUpdatedAt).toLocaleDateString('vi-VN')}</AppText>}
+      </AppCard>
+      <AppCard>
+        <AppText kind="label">Thông tin liên hệ</AppText>
+        <AppText>{profile.email}</AppText>
+        <AppText>{profile.emailVerified ? 'Email đã xác thực' : 'Email chưa xác thực'}</AppText>
+        {!profile.emailVerified && <AppButton title="Yêu cầu email xác minh" variant="secondary" busy={action.busy}
+          onPress={() => void action.run(async () => {
+            await authService.resendVerification(profile.email)
+            setVerificationRequested(true)
+          })} />}
+        <FormSuccess message={verificationRequested && !profile.emailVerified
+          ? 'Đã nhận yêu cầu. Nếu email xác minh đang bật, hãy kiểm tra hộp thư.' : null} />
+        {!!profile.phoneNumber && <AppText>Điện thoại {profile.phoneNumber} · Chưa xác minh</AppText>}
+        {!!profile.residence && <AppText>Sinh sống tại {profile.residence}</AppText>}
+        {!!profile.preferredLanguage && <AppText>Ngôn ngữ ưu tiên {profile.preferredLanguage === 'vi' ? 'Tiếng Việt' : 'Tiếng Anh'}</AppText>}
+      </AppCard>
+      <AppCard>
+        <AppText kind="label">Sở thích du lịch</AppText>
+        {!!selected.length && <AppText>{selected.map(interest => interest.name).join(', ')}</AppText>}
+        <TextLink href="/profile/edit">Cập nhật sở thích</TextLink>
+      </AppCard>
+      <AppCard>
+        <AppText kind="label">Hành trình của bạn</AppText>
+        {statistics.status === 'ready' ? <View style={ui.row}>
+          {([
+            ['Chuyến đi', statistics.data.trips], ['Đã hoàn thành', statistics.data.completed],
+            ['Quốc gia đã đến', statistics.data.countries], ['Thành phố đã ghi nhận', statistics.data.cities],
+            ['Điểm đã ghé', statistics.data.visitedPlaces], ['Điểm yêu thích', statistics.data.favorites],
+            ['Chuyến có lịch trình AI', statistics.data.aiTrips], ['Ngày thuộc chuyến hoàn thành', statistics.data.travelDays],
+          ] as const).map(([label,value]) => <View key={label} style={{ flexBasis: '45%', flexGrow: 1 }}>
+            <AppText kind="label">{value ?? '—'}</AppText><AppText>{label}</AppText>
+          </View>)}
+        </View> : <CatalogMessage loading={statistics.status === 'loading'}
+          message={statistics.status === 'loading' ? 'Đang tải thống kê…' : statistics.message}
+          retry={statistics.status === 'error' ? statistics.retry : undefined} />}
+        <TextLink href="/trips">Xem chuyến đi của tôi</TextLink>
+        <TextLink href="/profile/travel-map">Bản đồ du lịch của tôi</TextLink>
       </AppCard>
       <FormError message={action.error} />
       <AppButton title="Chỉnh sửa hồ sơ" onPress={() => router.push('/profile/edit')} />
+      <AppButton title="Cài đặt thông báo" variant="secondary" onPress={() => router.push('/settings')} />
       <AppButton title="Đổi mật khẩu" variant="secondary" onPress={() => router.push('/profile/change-password')} />
       <AppButton title="Phiên đăng nhập" variant="secondary" onPress={() => router.push('/profile/sessions')} />
       <AppButton title="Đăng xuất" variant="secondary" busy={action.busy} onPress={() => {
@@ -268,15 +324,23 @@ export function EditProfileScreen() {
   const router = useRouter()
   const [name, setName] = useState(profile?.displayName ?? '')
   const [bio, setBio] = useState(profile?.bio ?? '')
+  const [avatar, setAvatar] = useState(profile?.avatarUrl ?? '')
+  const [phone, setPhone] = useState(profile?.phoneNumber ?? '')
+  const [residence, setResidence] = useState(profile?.residence ?? '')
+  const [language, setLanguage] = useState(profile?.preferredLanguage ?? null)
   const [attempted, setAttempted] = useState(false)
   const [saved, setSaved] = useState(false)
   const action = useAction()
   const nameError = !name.trim() ? 'Nhập họ và tên.' : undefined
+  const phoneChanged = phone.trim() !== (profile?.phoneNumber ?? '')
+  const phoneError = phoneChanged && !validOptionalPhone(phone) ? 'Nhập số Việt Nam hoặc số quốc tế có mã nước.' : undefined
   const save = () => {
     setAttempted(true)
-    if (nameError) return
+    if (nameError || phoneError) return
     void action.run(async () => {
-      await userService.update({ displayName: name.trim(), bio: bio.trim() || null })
+      await userService.update({ displayName: name.trim(), bio: bio.trim() || null, avatarUrl: avatar.trim() || null,
+        ...(profile?.extendedProfileAvailable && { residence: residence.trim() || null, preferredLanguage: language,
+          ...(phoneChanged && { phoneNumber: phone.trim() || null }) }) })
       setSaved(true)
     })
   }
@@ -288,6 +352,21 @@ export function EditProfileScreen() {
       <AppTextInput label="Họ và tên" maxLength={100} value={name} onChangeText={value => { setName(value); setSaved(false) }}
         error={attempted ? nameError : undefined} />
       <AppTextInput label="Email" value={profile?.email ?? ''} editable={false} />
+      <AppTextInput label="URL ảnh đại diện · tùy chọn" value={avatar} autoCapitalize="none" keyboardType="url"
+        maxLength={2048} onChangeText={value => { setAvatar(value); setSaved(false) }} placeholder="https://" />
+      {profile?.extendedProfileAvailable && <>
+        <AppTextInput label="Số điện thoại · tùy chọn" value={phone} keyboardType="phone-pad" autoComplete="tel"
+          maxLength={40} placeholder="0912 345 678 hoặc +84 912 345 678"
+          onChangeText={value => { setPhone(value); setSaved(false) }} error={attempted ? phoneError : undefined} />
+        <AppText>Số bắt đầu bằng 0 dùng mã Việt Nam +84. Số quốc tế cần nhập mã nước.</AppText>
+        <AppTextInput label="Quốc gia hoặc khu vực sinh sống · tùy chọn" value={residence} maxLength={120}
+          onChangeText={value => { setResidence(value); setSaved(false) }} />
+        <View style={ui.stack}>
+          <AppText kind="label">Ngôn ngữ ưu tiên</AppText>
+          <View style={ui.row}>{([['vi', 'Tiếng Việt'], ['en', 'Tiếng Anh'], [null, 'Chưa chọn']] as const).map(([value,label]) =>
+            <Chip key={label} label={label} active={language === value} press={() => { setLanguage(value); setSaved(false) }} />)}</View>
+        </View>
+      </>}
       <AppTextInput label="Giới thiệu" multiline maxLength={500} value={bio}
         onChangeText={value => { setBio(value); setSaved(false) }} placeholder="Một vài điều về bạn" />
       <AppButton title="Lưu thay đổi" onPress={save} busy={action.busy} />

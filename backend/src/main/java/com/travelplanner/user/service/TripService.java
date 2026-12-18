@@ -26,7 +26,7 @@ import java.util.*;
 
 @Service
 public class TripService {
-    private static final Set<String> FILTERS = Set.of("ALL","ACTIVE","ARCHIVED","DRAFT","PLANNED","UPCOMING","IN_PROGRESS","COMPLETED","CANCELLED");
+    private static final Set<String> FILTERS = Set.of("ALL","ACTIVE","ARCHIVED","DRAFT","PLANNED","PLANNING","UPCOMING","IN_PROGRESS","COMPLETED","CANCELLED");
     private final TripDataRepository data;
     private final TripRepository ownership;
     private final EditorialCatalogRepository catalog;
@@ -59,13 +59,90 @@ public class TripService {
         return data.details(owner,id);
     }
 
+    @Transactional(readOnly = true)
+    public Statistics statistics(UUID owner, Long favorites) {
+        requireReady();
+        return data.statistics(owner, favorites);
+    }
+
+    @Transactional(readOnly=true, isolation=Isolation.REPEATABLE_READ)
+    public TravelMap travelMap(UUID owner, int page) {
+        if (page < 0 || page > 1000) throw ApiException.validation("Trang bản đồ không hợp lệ.");
+        requireReady();
+        return data.travelMap(owner,page);
+    }
+
     @Transactional
     public Details create(UUID owner, TripInput input) {
         return create(owner, input, null);
     }
 
-    public record PlannedStop(UUID placeId, ExternalPlace external, Coordinate coordinate, String title,
-                              java.time.LocalTime start, java.time.LocalTime end, int visitMinutes, Integer travelMinutes) {}
+    @Transactional
+    public Details copy(UUID owner, UUID sourceId, CopyTrip input) {
+        requireReady();
+        var request = input.clientRequestId();
+        String fingerprint = hash(List.of("copy", sourceId, input.startDate()));
+        data.sql("SELECT pg_advisory_xact_lock(hashtextextended(:key,0))").param("key",owner + ":" + request)
+                .query((r,n) -> true).single();
+        var existing = data.sql("SELECT id,request_hash FROM tripmind.trips WHERE owner_id=:owner AND client_request_id=:request")
+                .param("owner",owner).param("request",request)
+                .query((r,n) -> Map.entry(r.getObject(1,UUID.class),r.getString(2))).optional();
+        if (existing.isPresent()) {
+            var prior = existing.get();
+            if (!fingerprint.equals(prior.getValue())) throw conflict("TRIP_REQUEST_REUSED", "Mã yêu cầu đã được dùng cho chuyến khác.");
+            return data.details(owner,prior.getKey());
+        }
+        var source = lock(owner,sourceId);
+        int days = duration(source.trip().startDate(),source.trip().endDate());
+        LocalDate newEnd = checkedStart(input.startDate()).plusDays(days-1L);
+        duration(input.startDate(),newEnd);
+        UUID trip = data.sql("""
+                INSERT INTO tripmind.trips(owner_id,source_template_id,title,start_date,end_date,party_size,party_type,
+                    travel_style,transport_mode,currency_code,budget_amount,notes,client_request_id,request_hash)
+                SELECT owner_id,source_template_id,left(title,168)||' (bản sao)',:start,:end,party_size,party_type,
+                    travel_style,transport_mode,currency_code,budget_amount,notes,:request,:hash
+                FROM tripmind.trips WHERE id=:source RETURNING id
+                """).param("start",input.startDate()).param("end",newEnd).param("request",request)
+                .param("hash",fingerprint).param("source",sourceId).query(UUID.class).single();
+        data.sql("INSERT INTO tripmind.trip_destinations(trip_id,region_id,position) SELECT :trip,region_id,position FROM tripmind.trip_destinations WHERE trip_id=:source")
+                .param("trip",trip).param("source",sourceId).update();
+        data.sql("INSERT INTO tripmind.trip_interests(trip_id,interest_id) SELECT :trip,interest_id FROM tripmind.trip_interests WHERE trip_id=:source")
+                .param("trip",trip).param("source",sourceId).update();
+        data.sql("INSERT INTO tripmind.trip_saved_places(trip_id,place_id,notes) SELECT :trip,place_id,notes FROM tripmind.trip_saved_places WHERE trip_id=:source")
+                .param("trip",trip).param("source",sourceId).update();
+        boolean externalCountry = data.hasExternalCountry();
+        String countryColumn = externalCountry ? ",country_code" : "";
+        data.sql("""
+                INSERT INTO tripmind.trip_external_places(trip_id,provider,external_id,name,region,address,latitude,longitude,
+                    attribution,attribution_url,is_saved%s)
+                SELECT :trip,provider,external_id,name,region,address,latitude,longitude,attribution,attribution_url,
+                    is_saved%s FROM tripmind.trip_external_places WHERE trip_id=:source
+                """.formatted(countryColumn, countryColumn)).param("trip",trip).param("source",sourceId).update();
+        for (var day : source.days()) {
+            var date = input.startDate().plusDays(ChronoUnit.DAYS.between(source.trip().startDate(),day.travelDate()));
+            UUID newDay = insertDay(trip,date,day.regionId(),day.timeZone(),day.title());
+            data.sql("""
+                    INSERT INTO tripmind.itinerary_activities(trip_id,trip_day_id,place_id,external_place_id,title,position,
+                        source,starts_at,ends_at,duration_minutes,travel_minutes,transport_mode,estimated_cost,currency_code,notes)
+                    SELECT :trip,:day,a.place_id,cloned.id,a.title,a.position,'MANUAL',a.starts_at,a.ends_at,a.duration_minutes,
+                        a.travel_minutes,a.transport_mode,a.estimated_cost,a.currency_code,a.notes
+                    FROM tripmind.itinerary_activities a
+                    LEFT JOIN tripmind.trip_external_places original ON original.id=a.external_place_id AND original.trip_id=a.trip_id
+                    LEFT JOIN tripmind.trip_external_places cloned ON cloned.trip_id=:trip
+                        AND cloned.provider=original.provider AND cloned.external_id=original.external_id
+                    WHERE a.trip_id=:source AND a.trip_day_id=:sourceDay
+                    """).param("trip",trip).param("day",newDay).param("source",sourceId).param("sourceDay",day.id()).update();
+        }
+        return data.details(owner,trip);
+    }
+
+    public record PlannedStop(int candidateId, UUID placeId, ExternalPlace external, Coordinate coordinate, String title,
+                              java.time.LocalTime start, java.time.LocalTime end, int visitMinutes, Integer travelMinutes,
+                              boolean visited) {
+        public PlannedStop withVisited(boolean value) {
+            return new PlannedStop(candidateId, placeId, external, coordinate, title, start, end, visitMinutes, travelMinutes, value);
+        }
+    }
 
     @Transactional
     public Details createFromPlanner(UUID owner, TripInput input, List<List<PlannedStop>> plan) {
@@ -133,7 +210,7 @@ public class TripService {
                 external = storeExternalPlace(trip, place.externalId(), place, false);
             }
             var input = new ActivityInput(shortTitle(stop.title()), stop.placeId(), external, stop.start(), stop.end(),
-                    stop.visitMinutes(), stop.travelMinutes(), mode, null, null, null, null);
+                    stop.visitMinutes(), stop.travelMinutes(), mode, null, null, null, stop.visited() ? ActivityStatus.DONE : null);
             writeActivity(trip, day, null, i + 1, "AI", input);
         }
     }
@@ -144,6 +221,13 @@ public class TripService {
         if (input.version() == null || input.version() != current.trip().version())
             throw conflict("TRIP_VERSION", "Chuyến đi đã thay đổi. Hãy tải lại trước khi lưu.");
         int count = duration(input.startDate(),input.endDate());
+        if (!current.trip().currencyCode().equals(currency(input.currencyCode())) && current.tripToolsAvailable()) {
+            data.sql("SELECT set_config('tripmind.account_id',:owner,true)").param("owner",owner.toString()).query(String.class).single();
+            if (data.sql("SELECT EXISTS (SELECT 1 FROM tripmind.trip_expenses WHERE trip_id=:id)")
+                    .param("id",id).query(Boolean.class).single()) {
+                throw conflict("TRIP_CURRENCY_IN_USE", "Chuyến đi đã có chi tiêu thực tế, không thể đổi loại tiền.");
+            }
+        }
         var regions = data.regions(regionIds(input.regionIds()));
         var regionIds = regions.stream().map(Region::id).toList();
         var companions = validateCompanions(input);
@@ -280,6 +364,25 @@ public class TripService {
     }
 
     @Transactional
+    public Details visit(UUID owner, UUID id, UUID dayId, UUID activityId, boolean visited) {
+        var current = lock(owner, id);
+        var activity = item(day(current, dayId), activityId);
+        if (activity.placeId() == null && activity.externalPlaceId() == null)
+            throw ApiException.validation("Chỉ hoạt động có địa điểm mới có thể đánh dấu đã ghé thăm.");
+        if ("CANCELLED".equals(current.trip().status()))
+            throw conflict("TRIP_VISIT_UNAVAILABLE", "Chuyến đi đã hủy không thể cập nhật lượt ghé thăm.");
+        if (visited == "DONE".equals(activity.status())) return current;
+        if ("SKIPPED".equals(activity.status()))
+            throw conflict("TRIP_VISIT_SKIPPED", "Hãy đưa hoạt động đã bỏ qua trở lại lịch trình trước.");
+        data.sql("""
+            UPDATE tripmind.itinerary_activities SET status=:status,updated_at=CURRENT_TIMESTAMP
+            WHERE trip_id=:trip AND trip_day_id=:day AND id=:activity
+            """).param("status", visited ? "DONE" : "PLANNED").param("trip", id)
+                .param("day", dayId).param("activity", activityId).update();
+        return changed(owner, id);
+    }
+
+    @Transactional
     public Details moveActivity(UUID owner, UUID id, UUID dayId, UUID activityId, UUID targetId) {
         var trip = lock(owner,id);
         var activity = item(day(trip,dayId),activityId);
@@ -352,15 +455,19 @@ public class TripService {
                 || place.name() == null || place.name().isBlank())
             throw ApiException.validation("Không thể xác minh địa điểm Geoapify.");
         boolean coordinates = Coordinate.valid(place.latitude(), place.longitude());
-        return data.sql("""
+        boolean countrySupported = data.hasExternalCountry();
+        String country = place.countryCode() == null ? null : place.countryCode().toUpperCase(Locale.ROOT);
+        String sql = """
                 INSERT INTO tripmind.trip_external_places(trip_id,provider,external_id,name,address,region,latitude,longitude,
-                    attribution,attribution_url,is_saved)
-                VALUES(:id,'geoapify',:external,:name,:address,:region,:lat,:lon,:attribution,:url,:saved) RETURNING id
-                """).param("id",trip).param("external",providerId).param("name",place.name())
+                    attribution,attribution_url,is_saved%s)
+                VALUES(:id,'geoapify',:external,:name,:address,:region,:lat,:lon,:attribution,:url,:saved%s) RETURNING id
+                """.formatted(countrySupported ? ",country_code" : "", countrySupported ? ",:country" : "");
+        return data.sql(sql).param("id",trip).param("external",providerId).param("name",place.name())
                 .param("address",place.address()).param("region",place.region())
                 .param("lat",coordinates ? place.latitude() : null).param("lon",coordinates ? place.longitude() : null)
                 .param("attribution",place.attribution()).param("url",place.attributionUrl())
-                .param("saved",saved).query(UUID.class).single();
+                .param("saved",saved).param("country",country != null && country.matches("[A-Z]{2}") ? country : null)
+                .query(UUID.class).single();
     }
 
     private void writeActivity(UUID id, Day day, Activity old, ActivityInput input) {

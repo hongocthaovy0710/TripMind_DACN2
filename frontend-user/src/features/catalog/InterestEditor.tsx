@@ -15,13 +15,16 @@ export function InterestEditor({ initial }: { initial: string[] }) {
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const limit = 12
   const save = async () => {
     if (result.status !== 'ready') return
+    const active = new Set(result.data.map(interest => interest.id))
+    const current = selected.filter(id => active.has(id))
+    if (current.length > limit) { setError('Giảm lựa chọn xuống tối đa 12 sở thích trước khi lưu.'); return }
     setBusy(true)
     setError(null)
     try {
-      const active = new Set(result.data.map(interest => interest.id))
-      setSelected(await userService.updateInterests(selected.filter(id => active.has(id))))
+      setSelected(await userService.updateInterests(current))
       setSaved(true)
     } catch (e) {
       setError(errorMessage(e))
@@ -32,6 +35,7 @@ export function InterestEditor({ initial }: { initial: string[] }) {
 
   return <View style={styles.editor}>
     <AppText kind="label">Sở thích du lịch</AppText>
+    <AppText>{selected.length} / {limit} đã chọn</AppText>
     {result.status === 'loading' && <CatalogMessage message="Đang tải sở thích…" loading />}
     {result.status === 'error' && <CatalogMessage message={result.message} retry={result.retry} />}
     {result.status === 'ready' && (result.data.length ? <>
@@ -41,7 +45,7 @@ export function InterestEditor({ initial }: { initial: string[] }) {
           return <Control key={interest.id} accessibilityRole="checkbox" accessibilityState={{ checked, disabled: busy }}
             style={[styles.option, checked && styles.optionChecked]} disabled={busy} onPress={() => {
               setSaved(false)
-              if (!checked && selected.length >= 100) { setError('Bạn có thể chọn tối đa 100 sở thích.'); return }
+              if (!checked && selected.length >= limit) { setError('Bạn có thể chọn tối đa 12 sở thích.'); return }
               setError(null)
               setSelected(items => checked ? items.filter(id => id !== interest.id) : [...items, interest.id])
             }}>

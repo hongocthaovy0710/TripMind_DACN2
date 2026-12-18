@@ -9,6 +9,7 @@ import { colors, editorial, fontWeight, space } from '../../theme'
 import { CatalogMessage, EditorialHeading, EditorialLink, EditorialPhoto, PlaceStory, TemplateStory } from './EditorialUI'
 import { useCatalogResource } from './useCatalogResource'
 import { TripPlaceAction } from '../trips/TripPlaceAction'
+import { FavoriteButton } from './Favorites'
 import { PlaceMap } from '../maps/PlaceMap'
 import { DestinationImage } from './DestinationImage'
 
@@ -34,11 +35,13 @@ export function DestinationDetailPage() {
 
   const { place, location, images, seasons, openingHours, relatedPlaces, templates } = data.data
   const verified = verifiedLocations[place.slug]
-  const marker = verified?.latitude === location.latitude && verified?.longitude === location.longitude
-    ? verified?.marker : undefined
+  const coordinates = location.latitude == null || location.longitude == null ? verified ?? location : location
+  const marker = verified && verified.latitude === coordinates.latitude && verified.longitude === coordinates.longitude
+    ? verified.marker : undefined
   const mainImage = photo?.slug === slug ? images.find(item => item.url === photo.url) : images[0]
   return <DetailLayout title={place.name} subtitle={[place.region, place.category].join(' · ')}>
-    <TripPlaceAction place={{placeId:place.id}} />
+    <View style={styles.row}><TripPlaceAction place={{placeId:place.id}} />
+      <FavoriteButton place={{placeId:place.id}} name={place.name} labeled /></View>
     <EditorialPhoto url={mainImage?.url ?? place.imageUrl} alt={mainImage?.alt ?? place.imageAlt} height={width < 600 ? 235 : 420} featured />
     {images.length > 1 && <View style={styles.row}>
       {images.map((image, index) => <Control key={image.url + '-' + index} accessibilityRole="button"
@@ -48,7 +51,7 @@ export function DestinationDetailPage() {
       </Control>)}
     </View>}
     {!!place.description && <DetailSection title="Giới thiệu"><Text style={styles.copy}>{place.description}</Text></DetailSection>}
-    <Location name={place.name} address={location.address} latitude={location.latitude} longitude={location.longitude}
+    <Location name={place.name} address={location.address} latitude={coordinates.latitude} longitude={coordinates.longitude}
       marker={marker} />
     {seasons.length > 0 && <DetailSection title="Thời điểm gợi ý">
       <Text style={styles.copy}>{seasons.map(item => 'Tháng ' + item.month).join(' · ')}</Text>
@@ -87,7 +90,8 @@ export function ExternalDetailPage() {
   const category = externalCategory(place.categories)
   const region = place.region === place.name ? null : place.region
   return <DetailLayout title={place.name} subtitle={[region, category, 'Geoapify'].filter(Boolean).join(' · ')}>
-    <TripPlaceAction place={{externalId}} />
+    <View style={styles.row}><TripPlaceAction place={{externalId}} />
+      <FavoriteButton place={{externalId}} name={place.name} labeled /></View>
     <DestinationImage destination={{ id: externalId, name: place.name, region: region || place.region, country: place.address?.split(',').map(part => part.trim()).filter(Boolean).at(-1), latitude: place.latitude, longitude: place.longitude }}
       alt={`Ảnh ${place.name}`} style={{ width: '100%', height: width < 600 ? 240 : 380, borderRadius: 8 }} priority />
     <Location name={place.name} address={place.address} latitude={place.latitude} longitude={place.longitude} />

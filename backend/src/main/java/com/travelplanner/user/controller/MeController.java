@@ -1,6 +1,7 @@
 package com.travelplanner.user.controller;
 
 import com.travelplanner.user.dto.request.AuthRequests.Interests;
+import com.travelplanner.user.dto.request.AuthRequests.NotificationPreferencePatch;
 import com.travelplanner.user.dto.request.AuthRequests.UpdateProfile;
 import com.travelplanner.user.dto.response.AuthResponses.Profile;
 import com.travelplanner.user.dto.response.AuthResponses.Session;
@@ -59,6 +60,12 @@ public class MeController {
     public ResponseEntity<NotificationPreferences> updateNotificationPreferences(@AuthenticationPrincipal Jwt jwt,
             @RequestBody NotificationPreferences body) {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(auth.updateNotificationPreferences(owner(jwt),body));
+    }
+
+    @PatchMapping("/notification-preferences")
+    public ResponseEntity<NotificationPreferences> patchNotificationPreferences(@AuthenticationPrincipal Jwt jwt,
+            @RequestBody NotificationPreferencePatch patch) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(auth.patchNotificationPreferences(owner(jwt), patch));
     }
 
     private static UUID owner(Jwt jwt) { return UUID.fromString(jwt.getSubject()); }

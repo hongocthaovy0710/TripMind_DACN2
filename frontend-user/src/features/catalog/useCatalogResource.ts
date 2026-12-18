@@ -1,11 +1,12 @@
 import axios from 'axios'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 type Result<T> = { status: 'loading' } | { status: 'ready'; data: T } | { status: 'error'; message: string; missing: boolean }
 type Loader<T> = (signal: AbortSignal) => Promise<T>
 
 export function useCatalogResource<T>(load: Loader<T> | null): Result<T> & { retry: () => void } {
   const [attempt, setAttempt] = useState(0)
+  const retry = useCallback(() => setAttempt(value => value + 1), [])
   const [snapshot, setSnapshot] = useState<{ load: Loader<T>; attempt: number; result: Result<T> }>()
   useEffect(() => {
     if (!load) return
@@ -33,5 +34,5 @@ export function useCatalogResource<T>(load: Loader<T> | null): Result<T> & { ret
 
   const current: Result<T> = snapshot && snapshot.load === load && snapshot.attempt === attempt
     ? snapshot.result : { status: 'loading' }
-  return { ...current, retry: () => setAttempt(value => value + 1) }
+  return { ...current, retry }
 }

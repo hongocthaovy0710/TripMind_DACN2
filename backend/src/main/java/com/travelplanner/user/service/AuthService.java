@@ -22,6 +22,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 
 @Service
@@ -79,7 +80,9 @@ public class AuthService {
             throw new ApiException(HttpStatus.CONFLICT, "EMAIL_IN_USE", "Email này đã được sử dụng.");
         }
         Account account = accounts.findByEmail(email).orElseThrow();
-        Profile result = profile(profiles.save(new UserProfile(account, displayName, null, null)), account);
+        UserProfile saved = profiles.save(new UserProfile(account, displayName, null, null));
+        profiles.flush();
+        Profile result = profile(saved, account);
         if (emailNotificationsEnabled) emailOutbox.enqueue(account.getId(), null, "EMAIL_VERIFICATION", "verify:" + UUID.randomUUID());
         return result;
     }
@@ -155,12 +158,17 @@ public class AuthService {
         if (emailNotificationsEnabled) emailOutbox.enqueueVerificationForEmail(email(email));
     }
 
-    @Transactional(readOnly = true)
+    @Transactional
     public NotificationPreferences notificationPreferences(UUID accountId) { return emailOutbox.preferences(accountId); }
 
     @Transactional
     public NotificationPreferences updateNotificationPreferences(UUID accountId, NotificationPreferences value) {
         return emailOutbox.updatePreferences(accountId, value);
+    }
+
+    @Transactional
+    public NotificationPreferences patchNotificationPreferences(UUID accountId, NotificationPreferencePatch patch) {
+        return emailOutbox.patchPreferences(accountId, patch);
     }
 
     @Transactional
@@ -173,12 +181,28 @@ public class AuthService {
         String avatar = patch.hasAvatarUrl() ? patch.avatarUrl() : profile.getAvatarUrl();
         if (bio != null && bio.length() > 500) throw ApiException.validation("Giới thiệu tối đa 500 ký tự.");
         if (avatar != null && !validAvatar(avatar)) throw ApiException.validation("Ảnh đại diện phải dùng URL HTTPS hợp lệ.");
+        if (patch.hasPhoneNumber() || patch.hasResidence() || patch.hasPreferredLanguage()) {
+            ProfileExtras current = profileExtras(accountId);
+            if (!current.available()) throw new ApiException(HttpStatus.SERVICE_UNAVAILABLE,
+                    "PROFILE_SCHEMA_PENDING", "Thông tin hồ sơ mở rộng đang chờ cập nhật cơ sở dữ liệu.");
+            String phone = patch.hasPhoneNumber() ? normalizePhone(patch.phoneNumber()) : current.phone();
+            String residence = patch.hasResidence() ? optionalProfileField(patch.residence()) : current.residence();
+            String language = patch.hasPreferredLanguage() ? optionalProfileField(patch.preferredLanguage()) : current.language();
+            if (residence != null && residence.length() > 120) throw ApiException.validation("Nơi sinh sống tối đa 120 ký tự.");
+            if (language != null && !Set.of("vi", "en").contains(language)) throw ApiException.validation("Ngôn ngữ không hợp lệ.");
+            jdbc.update("""
+                    UPDATE tripmind.user_profiles SET phone_number=?, residence=?, preferred_language=?, updated_at=CURRENT_TIMESTAMP
+                    WHERE account_id=?
+                    """, phone, residence, language, accountId);
+        }
         profile.updateDetails(name, avatar, bio);
+        profiles.flush();
         return profile(profile, account);
     }
 
     @Transactional
     public Profile replaceInterests(UUID accountId, List<String> interestIds) {
+        if (interestIds.size() > 12) throw ApiException.validation("Chọn tối đa 12 sở thích.");
         lockAccount(accountId);
         Account account = activeAccount(accountId);
         UserProfile profile = requiredProfile(accountId);
@@ -284,9 +308,44 @@ public class AuthService {
         List<String> interestIds = selections.findAllByIdAccountId(account.getId()).stream()
                 .map(selection -> selection.getId().getInterestId()).sorted().map(String::valueOf).toList();
         boolean required = emailNotificationsEnabled && emailVerificationRequired(account.getId());
-        boolean verified = emailNotificationsEnabled && emailVerified(account.getId());
+        ProfileExtras extra = profileExtras(account.getId());
         return new Profile(account.getId(), account.getEmail(), profile.getDisplayName(), profile.getAvatarUrl(),
-                profile.getBio(), account.getRole(), account.getStatus(), interestIds, verified, required);
+                profile.getBio(), account.getRole(), account.getStatus(), interestIds, extra.emailVerifiedAt() != null,
+                required, account.getCreatedAt(), extra.phone(), extra.residence(), extra.language(), extra.available(),
+                extra.updatedAt(), extra.emailVerifiedAt());
+    }
+
+    private record ProfileExtras(String phone, String residence, String language, boolean available,
+                                 Instant updatedAt, Instant emailVerifiedAt) {}
+
+    private ProfileExtras profileExtras(UUID accountId) {
+        return jdbc.queryForObject("""
+                SELECT to_jsonb(p)->>'phone_number', to_jsonb(p)->>'residence', to_jsonb(p)->>'preferred_language',
+                       EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='tripmind.user_profiles'::regclass
+                               AND attname='phone_number' AND NOT attisdropped),
+                       p.updated_at, CAST(to_jsonb(a)->>'email_verified_at' AS timestamptz)
+                FROM tripmind.accounts a LEFT JOIN tripmind.user_profiles p ON p.account_id=a.id WHERE a.id=?
+                """, (r, n) -> {
+                    var updated = r.getObject(5, java.time.OffsetDateTime.class);
+                    var verified = r.getObject(6, java.time.OffsetDateTime.class);
+                    return new ProfileExtras(r.getString(1), r.getString(2), r.getString(3), r.getBoolean(4),
+                            updated == null ? null : updated.toInstant(), verified == null ? null : verified.toInstant());
+                }, accountId);
+    }
+
+    private static String optionalProfileField(String value) { return value == null || value.isBlank() ? null : value.strip(); }
+
+    private static String normalizePhone(String value) {
+        String input = optionalProfileField(value);
+        if (input == null) return null;
+        if (input.length() <= 40 && input.matches("[+0-9 ()-]+")) {
+            String number = input.replaceAll("[ ()-]", "");
+            if (number.matches("0[1-9][0-9]{8,9}")) number = "+84" + number.substring(1);
+            if (number.matches("\\+[1-9][0-9]{7,14}")
+                    && (!number.startsWith("+84") || number.matches("\\+84[1-9][0-9]{8,9}"))) return number;
+        }
+        throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_PHONE_NUMBER",
+                "Nhập số Việt Nam bắt đầu bằng 0 hoặc số quốc tế kèm mã nước, ví dụ +84912345678.");
     }
 
     private boolean emailVerifiedForNewAccount(UUID id) {
@@ -295,10 +354,6 @@ public class AuthService {
     private boolean emailVerificationRequired(UUID id) {
         return jdbc.queryForObject("SELECT email_verification_required FROM tripmind.accounts WHERE id=?", Boolean.class, id);
     }
-    private boolean emailVerified(UUID id) {
-        return jdbc.queryForObject("SELECT email_verified_at IS NOT NULL FROM tripmind.accounts WHERE id=?", Boolean.class, id);
-    }
-
     private UUID sessionOwner(UUID sessionId) {
         var owners = jdbc.queryForList("SELECT account_id FROM tripmind.auth_sessions WHERE id = ?", UUID.class, sessionId);
         return owners.isEmpty() ? null : owners.get(0);

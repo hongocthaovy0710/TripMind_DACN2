@@ -1,5 +1,5 @@
-import { Hotel, MapPin, MoonStar, Utensils } from 'lucide-react-native'
-import { useCallback } from 'react'
+import { Bus, Hotel, MapPin, Mountain, Utensils } from 'lucide-react-native'
+import { useCallback, useState } from 'react'
 import { Linking, StyleSheet, View } from 'react-native'
 import { AppIcon, Control } from '../../components/TripUI'
 import { Text } from '../../components/Typography'
@@ -9,8 +9,15 @@ import { DestinationImage } from './DestinationImage'
 import { CatalogMessage } from './EditorialUI'
 import { GeoapifyAttribution } from './PlaceDetails'
 import { useCatalogResource } from './useCatalogResource'
+import { FavoriteButton } from './Favorites'
 
 const suggestionCache = new Map<string, { expiresAt: number; places: ExternalPlace[] }>()
+const groups = [
+  { code: 'HOTEL', title: 'Lưu trú', icon: Hotel },
+  { code: 'FOOD', title: 'Ăn uống', icon: Utensils },
+  { code: 'OTHER', title: 'Tham quan', icon: Mountain },
+  { code: 'TRANSIT', title: 'Điểm dừng phương tiện công cộng', icon: Bus },
+] as const
 
 async function loadSuggestions(area: string, category: string, signal: AbortSignal) {
   if (!area) return []
@@ -28,28 +35,25 @@ async function loadSuggestions(area: string, category: string, signal: AbortSign
 }
 
 export function TravelSuggestions({ area }: { area: string }) {
-  const hotels = useCatalogResource(useCallback((signal: AbortSignal) => loadSuggestions(area, 'HOTEL', signal), [area]))
-  const food = useCatalogResource(useCallback((signal: AbortSignal) => loadSuggestions(area, 'FOOD', signal), [area]))
-  const activities = useCatalogResource(useCallback((signal: AbortSignal) => loadSuggestions(area, 'ENTERTAINMENT', signal), [area]))
+  const [selected, setSelected] = useState<(typeof groups)[number]['code']>()
+  const load = useCallback((signal: AbortSignal) => loadSuggestions(area, selected ?? '', signal), [area, selected])
+  const resource = useCatalogResource(selected && area ? load : null)
+  if (!area) return null
   return <View style={styles.root}>
     <Text accessibilityRole="header" style={styles.title}>Gợi ý quanh điểm đến</Text>
-    <Text style={styles.note}>Địa điểm lấy từ Geoapify. Giá, đánh giá và trạng thái đặt chỗ không được suy đoán.</Text>
-    <SuggestionGroup title="Lưu trú" icon={Hotel} resource={hotels} />
-    <SuggestionGroup title="Ăn uống" icon={Utensils} resource={food} />
-    <SuggestionGroup title="Vui chơi" icon={MoonStar} resource={activities} />
-    <GeoapifyAttribution />
-  </View>
-}
-
-function SuggestionGroup({ title, icon, resource }: {
-  title: string; icon: typeof Hotel; resource: ReturnType<typeof useCatalogResource<ExternalPlace[]>>
-}) {
-  return <View style={styles.group}>
-    <View style={styles.heading}><AppIcon icon={icon} size={17} color={colors.primary} /><Text style={styles.groupTitle}>{title}</Text></View>
-    {resource.status === 'loading' && <CatalogMessage loading message="Đang tìm địa điểm…" />}
-    {resource.status === 'error' && <CatalogMessage message={resource.message} retry={!resource.missing ? resource.retry : undefined} />}
-    {resource.status === 'ready' && !resource.data.length && <Text style={styles.note}>Chưa tìm thấy kết quả ở khu vực này.</Text>}
-    {resource.status === 'ready' && resource.data.slice(0, 3).map(place => <SuggestionCard key={place.externalId} place={place} />)}
+    <View style={styles.groups}>
+      {groups.map(group => <Control key={group.code} accessibilityRole="button" accessibilityState={{ expanded: selected === group.code }}
+        onPress={() => setSelected(current => current === group.code ? undefined : group.code)} style={styles.groupButton}>
+        <AppIcon icon={group.icon} size={17} color={colors.primary} /><Text style={styles.groupTitle}>{group.title}</Text>
+      </Control>)}
+    </View>
+    {selected && <>
+      {resource.status === 'loading' && <CatalogMessage loading message="Đang tìm địa điểm…" />}
+      {resource.status === 'error' && <CatalogMessage message={resource.message} retry={!resource.missing ? resource.retry : undefined} />}
+      {resource.status === 'ready' && !resource.data.length && <Text style={styles.note}>Chưa tìm thấy kết quả ở khu vực này.</Text>}
+      {resource.status === 'ready' && resource.data.slice(0, 3).map(place => <SuggestionCard key={place.externalId} place={place} />)}
+      <GeoapifyAttribution />
+    </>}
   </View>
 }
 
@@ -66,6 +70,7 @@ function SuggestionCard({ place }: { place: ExternalPlace }) {
         onPress={() => { void Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`).catch(() => undefined) }}>
         <AppIcon icon={MapPin} size={14} color={colors.primary} /><Text style={styles.mapText}>Xem bản đồ</Text>
       </Control>
+      <FavoriteButton place={{externalId:place.externalId}} name={place.name} />
     </View>
   </View>
 }
@@ -73,8 +78,10 @@ function SuggestionCard({ place }: { place: ExternalPlace }) {
 const styles = StyleSheet.create({
   root: { gap: space.sm }, title: { color: colors.dark, fontSize: 17, fontWeight: fontWeight.heavy },
   note: { color: colors.secondary, fontSize: 12, lineHeight: 18 },
-  group: { gap: space.xs, paddingTop: space.sm, borderTopWidth: 1, borderColor: colors.line },
-  heading: { flexDirection: 'row', alignItems: 'center', gap: space.xs }, groupTitle: { color: colors.dark, fontSize: 14, fontWeight: fontWeight.bold },
+  groups: { flexDirection: 'row', flexWrap: 'wrap', gap: space.xs },
+  groupButton: { minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.xs,
+    paddingHorizontal: space.sm, borderWidth: 1, borderColor: colors.line, borderRadius: 10 },
+  groupTitle: { color: colors.dark, flexShrink: 1, fontSize: 14, fontWeight: fontWeight.bold },
   card: { flexDirection: 'row', gap: space.sm, borderRadius: 12, borderWidth: 1, borderColor: colors.line,
     padding: space.xs, backgroundColor: colors.paper },
   image: { width: 82, minHeight: 88, borderRadius: 9 }, copy: { flex: 1, minWidth: 0, justifyContent: 'center', gap: 3 },

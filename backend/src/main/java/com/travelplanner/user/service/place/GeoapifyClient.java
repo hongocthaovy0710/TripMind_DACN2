@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
@@ -31,16 +32,18 @@ public class GeoapifyClient implements PlaceProvider {
     private static final Map<String, String> CATEGORIES = Map.of(
             "", "tourism.sights", "CULTURE", "tourism.sights,museum", "NATURE", "natural,leisure.park",
             "ENTERTAINMENT", "entertainment,leisure", "OTHER", "tourism.attraction",
-            "FOOD", "catering.restaurant", "HOTEL", "accommodation.hotel");
+            "FOOD", "catering.restaurant", "HOTEL", "accommodation.hotel", "TRANSIT", "public_transport");
     private static final int MAX_DAILY_REQUEST_BUDGET = 300;
     private static final int MAX_REQUESTS_PER_SECOND = 2;
+    private static final long REQUEST_WINDOW = TimeUnit.SECONDS.toNanos(1);
+    private static final long MAX_QUEUE_WAIT = TimeUnit.SECONDS.toNanos(4);
     private static final int VERIFIED_LIMIT = 200;
     private static final long VERIFIED_TTL = TimeUnit.MINUTES.toNanos(10);
     private record Observation(ExternalPlace place, long observedAt) {}
     private final GeoapifyProperties config;
     private final ObjectMapper json;
     private final HttpClient http;
-    private final Semaphore inFlight = new Semaphore(2);
+    private final Semaphore inFlight = new Semaphore(2, true);
     private final LinkedHashMap<String, Observation> observations = new LinkedHashMap<>(16, 0.75f, true);
     private LocalDate quotaDay = LocalDate.now(ZoneOffset.UTC);
     private int dailyBudgetUsed;
@@ -81,11 +84,20 @@ public class GeoapifyClient implements PlaceProvider {
 
     @Override
     public ExternalPlace details(String id) {
-        var place = places(get("/v2/place-details", Map.of("id", id, "features", "details", "lang", "vi"))
-                        .path("features"), false).stream().findFirst()
+        var matches = places(get("/v2/place-details", Map.of("id", id, "features", "details", "lang", "vi"))
+                .path("features"), false);
+        var place = matches.stream().filter(result -> id.equals(result.externalId())).findFirst()
+                .or(() -> matches.size() == 1 ? Optional.of(matches.get(0)) : Optional.empty())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "EXTERNAL_PLACE_NOT_FOUND",
                         "Geoapify chưa có chi tiết cho địa điểm này."));
-        remember(id,place);
+        // A lookup by ID can return a single result with a different ID. Keep the ID used by the caller.
+        if (!id.equals(place.externalId())) {
+            place = new ExternalPlace(place.provider(), id, place.name(), place.address(), place.region(),
+                    place.latitude(), place.longitude(), place.categories(), place.openingHours(), place.website(),
+                    place.phone(), place.attribution(), place.attributionUrl(), place.country(), place.countryCode(),
+                    place.timeZone());
+        }
+        remember(id, place);
         return place;
     }
 
@@ -116,9 +128,12 @@ public class GeoapifyClient implements PlaceProvider {
     private JsonNode request(String path, Map<String, String> params, String body, int quotaCost) {
         if (!config.enabled() || config.apiKey() == null || config.apiKey().isBlank())
             throw unavailable("GEOAPIFY_DISABLED", "Dịch vụ Geoapify chưa được cấu hình.");
-        if (!inFlight.tryAcquire()) throw limited();
+        long deadline = System.nanoTime() + MAX_QUEUE_WAIT;
+        boolean acquired = false;
         try {
-            reserveRequest(quotaCost);
+            acquired = inFlight.tryAcquire(MAX_QUEUE_WAIT, TimeUnit.NANOSECONDS);
+            if (!acquired) throw busy();
+            reserveRequest(quotaCost, deadline);
             var uri = UriComponentsBuilder.fromUri(config.baseUrl()).path(path);
             var values = new LinkedHashMap<>(params);
             values.put("apiKey", config.apiKey());
@@ -163,23 +178,34 @@ public class GeoapifyClient implements PlaceProvider {
         } catch (IOException | IllegalArgumentException error) {
             throw unavailable("GEOAPIFY_UNAVAILABLE", "Geoapify tạm thời không phản hồi.");
         } finally {
-            inFlight.release();
+            if (acquired) inFlight.release();
         }
     }
 
-    private synchronized void reserveRequest(int quotaCost) {
-        LocalDate today = LocalDate.now(ZoneOffset.UTC);
-        if (!today.equals(quotaDay)) {
-            quotaDay = today;
-            dailyBudgetUsed = 0;
+    private synchronized void reserveRequest(int quotaCost, long deadline) throws InterruptedException {
+        while (true) {
+            LocalDate today = LocalDate.now(ZoneOffset.UTC);
+            if (!today.equals(quotaDay)) {
+                quotaDay = today;
+                dailyBudgetUsed = 0;
+            }
+            if (quotaCost > MAX_DAILY_REQUEST_BUDGET - dailyBudgetUsed)
+                throw new ApiException(HttpStatus.TOO_MANY_REQUESTS, "GEOAPIFY_DAILY_LIMIT",
+                        "TripMind đã dùng hết lượt Geoapify trong ngày. Hãy thử lại vào ngày tiếp theo.");
+
+            long now = System.nanoTime();
+            long previous = recentRequests[nextRequestSlot];
+            long delay = previous == 0 ? 0 : REQUEST_WINDOW - (now - previous);
+            long remainingWait = deadline - now;
+            if (remainingWait <= 0 || delay > remainingWait) throw busy();
+            if (delay <= 0) {
+                recentRequests[nextRequestSlot] = now;
+                nextRequestSlot = (nextRequestSlot + 1) % MAX_REQUESTS_PER_SECOND;
+                dailyBudgetUsed += quotaCost;
+                return;
+            }
+            TimeUnit.NANOSECONDS.timedWait(this, delay);
         }
-        long now = System.nanoTime();
-        long previous = recentRequests[nextRequestSlot];
-        if (quotaCost > MAX_DAILY_REQUEST_BUDGET - dailyBudgetUsed || (previous != 0 && now - previous < 1_000_000_000L))
-            throw limited();
-        recentRequests[nextRequestSlot] = now;
-        nextRequestSlot = (nextRequestSlot + 1) % MAX_REQUESTS_PER_SECOND;
-        dailyBudgetUsed += quotaCost;
     }
 
     private List<ExternalPlace> places(JsonNode features, boolean requireCountry) {
@@ -246,6 +272,11 @@ public class GeoapifyClient implements PlaceProvider {
 
     private static ApiException limited() {
         return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "GEOAPIFY_LIMIT", "Geoapify đang đạt giới hạn. Hãy thử lại sau.");
+    }
+
+    private static ApiException busy() {
+        return new ApiException(HttpStatus.TOO_MANY_REQUESTS, "GEOAPIFY_BUSY",
+                "TripMind đang xử lý nhiều yêu cầu địa điểm. Hãy thử lại sau vài giây.");
     }
 
     private static ApiException timeout() {

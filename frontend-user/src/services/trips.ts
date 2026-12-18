@@ -12,7 +12,14 @@ export type Summary = {
   id: string; title: string; startDate: string; endDate: string; partySize: number; status: TripStatus; archived: boolean
   budgetAmount: string | null; currencyCode: string; displayStatus: TripStatus | 'UPCOMING' | 'ARCHIVED'
   destinations: string | null; coverUrl: string | null; version: number
+  countries: string | null; visited: number; visitable: number
+  activities?: number; daysUntilDeparture?: number | null
 }
+export type TripStatistics = { trips: number; completed: number; countries: number; visitedPlaces: number; favorites: number | null;
+  cities?: number; aiTrips?: number; travelDays?: number }
+export type VisitedPlace = { id: string; name: string; address: string | null; country: string | null; city: string | null;
+  latitude: number | null; longitude: number | null; trips: { id: string; title: string; date: string }[] }
+export type TravelMap = { countries: string[]; cities: string[]; places: Page<VisitedPlace> }
 export type Region = { id: number; name: string; timeZone: string }
 export type SavedPlace = {
   id: string; provider: 'tripmind' | 'geoapify'; externalId: string | null; name: string; region: string | null
@@ -27,12 +34,15 @@ export type ActivityInput = {
 export type Activity = ActivityInput & {
   id: string; position: number; source: 'MANUAL' | 'TEMPLATE' | 'AI'; placeName: string | null; overlaps: boolean
   imageUrl?: string | null; imageAlt?: string | null
+  externalId?: string | null; visitedAt?: string | null
+  latitude?: number | null; longitude?: number | null; address?: string | null
 }
 export type Day = { id: string; regionId: number; travelDate: string; timeZone: string; title: string | null; activities: Activity[] }
 export type TripDetail = {
   trip: Summary; partyType: PartyType | null; companions: { position: number; name: string }[]
   destinations: Region[]; interests: { id: number; name: string }[]; travelStyle: TravelStyle | null
   transportMode: Transport | null; notes: string | null; sourceTemplateId: string | null; days: Day[]; savedPlaces: SavedPlace[]
+  tripToolsAvailable?: boolean
 }
 export type TripInput = {
   title: string; startDate: string; endDate: string; partySize: number; partyType?: PartyType | null
@@ -44,12 +54,19 @@ const base = '/api/v1/trips'
 const tripPath = (id: string) => base + '/' + encodeURIComponent(id)
 const dayPath = (id: string, dayId: string) => tripPath(id) + '/days/' + encodeURIComponent(dayId)
 export const tripService = {
+  async statistics(signal: AbortSignal) { return (await api.get<TripStatistics>(base + '/statistics', {signal})).data },
+  async travelMap(page: number, signal: AbortSignal) {
+    return (await api.get<TravelMap>(base + '/visited-places', { params: { page }, signal })).data
+  },
   async list(params: { q?: string; filter?: string; sort?: string; page?: number; size?: number }, signal?: AbortSignal) {
     return (await api.get<Page<Summary>>(base, { params, signal })).data
   },
   async detail(id: string, signal: AbortSignal) { return (await api.get<TripDetail>(tripPath(id), { signal })).data },
   async emailConfirmation(id: string) { await api.post(tripPath(id) + '/email-confirmation') },
   async create(input: TripInput) { return (await api.post<TripDetail>(base, input)).data },
+  async copy(id: string, startDate: string, clientRequestId: string) {
+    return (await api.post<TripDetail>(tripPath(id) + '/copy', { startDate, clientRequestId })).data
+  },
   async update(id: string, input: TripInput) { return (await api.patch<TripDetail>(tripPath(id), input)).data },
   async status(id: string, status: TripStatus) { return (await api.patch<TripDetail>(tripPath(id) + '/status', { status })).data },
   async archive(id: string, archived: boolean) { return (await api.put<TripDetail>(tripPath(id) + '/archive', { archived })).data },
@@ -65,6 +82,9 @@ export const tripService = {
   },
   async removeActivity(id: string, dayId: string, activityId: string) {
     return (await api.delete<TripDetail>(dayPath(id, dayId) + '/activities/' + encodeURIComponent(activityId))).data
+  },
+  async visit(id: string, dayId: string, activityId: string, visited: boolean) {
+    return (await api.put<TripDetail>(dayPath(id, dayId) + '/activities/' + encodeURIComponent(activityId) + '/visit', {visited})).data
   },
   async moveActivity(id: string, dayId: string, activityId: string, targetId: string) {
     const path = dayPath(id, dayId) + '/activities/' + encodeURIComponent(activityId) + '/day'

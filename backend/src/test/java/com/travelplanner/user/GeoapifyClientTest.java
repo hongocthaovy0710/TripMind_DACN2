@@ -22,6 +22,8 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -91,6 +93,24 @@ class GeoapifyClientTest {
     }
 
     @Test
+    void queuesConcurrentTravelSuggestionsWithinTheSharedRateLimit() throws Exception {
+        server.createContext("/", exchange -> reply(exchange, 200, RESPONSE));
+        var geoapify = client(Duration.ofSeconds(3));
+        var executor = Executors.newFixedThreadPool(3);
+        try {
+            var hotels = executor.submit(() -> geoapify.search("", "Đà Nẵng", "HOTEL"));
+            var food = executor.submit(() -> geoapify.search("", "Đà Nẵng", "FOOD"));
+            var activities = executor.submit(() -> geoapify.search("", "Đà Nẵng", "ENTERTAINMENT"));
+            assertThat(hotels.get(8, TimeUnit.SECONDS)).hasSize(1);
+            assertThat(food.get(8, TimeUnit.SECONDS)).hasSize(1);
+            assertThat(activities.get(8, TimeUnit.SECONDS)).hasSize(1);
+        } finally {
+            executor.shutdownNow();
+        }
+        assertThat(requests).hasSize(6);
+    }
+
+    @Test
     void searchesAndReturnsPlacesOutsideVietnam() {
         String paris = FIXTURE.replace("\"country_code\":\"vn\"", "\"country_code\":\"fr\"")
                 .replace("Điểm thử", "Tour Eiffel");
@@ -121,6 +141,21 @@ class GeoapifyClientTest {
     }
 
     @Test
+    void preservesRequestedIdWhenDetailsReturnOneResultUnderAnotherId() {
+        server.createContext("/v2/place-details", exchange -> reply(exchange, 200, RESPONSE));
+        var geoapify = client(Duration.ofSeconds(3));
+        String requestedId = "fedcba9876543210";
+
+        var details = geoapify.details(requestedId);
+
+        assertThat(details.externalId()).isEqualTo(requestedId);
+        assertThat(details.name()).isEqualTo("Điểm thử");
+        assertThat(geoapify.verify(requestedId)).isEqualTo(details);
+        assertThat(requests).hasSize(1);
+        assertThat(requests.remove().getQuery()).contains("id=" + requestedId);
+    }
+
+    @Test
     void sanitizesProviderFailuresAndSurfacesRateLimit() {
         server.createContext("/v1/geocode/search", exchange -> reply(exchange, 403, MOCK_KEY));
         server.createContext("/v1/geocode/autocomplete", exchange -> reply(exchange, 429, MOCK_KEY));
@@ -131,7 +166,10 @@ class GeoapifyClientTest {
             assertThat(error.getCause()).isNull();
         });
         assertThatThrownBy(() -> geoapify.autocomplete("Hội An")).isInstanceOfSatisfying(ApiException.class,
-                error -> assertThat(error.status().value()).isEqualTo(429));
+                error -> {
+                    assertThat(error.status().value()).isEqualTo(429);
+                    assertThat(error.code()).isEqualTo("GEOAPIFY_LIMIT");
+                });
     }
 
     @Test
@@ -169,9 +207,9 @@ class GeoapifyClientTest {
         assertThat(request.getQuery()).contains("waypoints=16.0,108.2|16.1,108.3", "mode=motorcycle", "units=metric",
                 "format=geojson", "optimize_stops=false", "intermediate_waypoint_mode=stopover");
         client.autocomplete("Hội An");
-        assertThatThrownBy(() -> provider.route(List.of(new Coordinate(16,108), new Coordinate(16.1,108.1)), Mode.BIKE))
-                .isInstanceOfSatisfying(ApiException.class, error -> assertThat(error.code()).isEqualTo("GEOAPIFY_LIMIT"));
-        assertThat(requests).hasSize(1);
+        var nextRoute = provider.route(List.of(new Coordinate(16,108), new Coordinate(16.1,108.1)), Mode.BIKE);
+        assertThat(nextRoute.distanceMeters()).isEqualTo(845);
+        assertThat(requests).extracting(URI::getPath).containsExactly("/v1/geocode/autocomplete", "/v1/routing");
     }
 
     @Test

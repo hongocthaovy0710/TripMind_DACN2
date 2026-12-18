@@ -38,19 +38,31 @@ public final class AuthRequests {
         @Override public String toString() { return "ChangePassword[redacted]"; }
     }
 
-    public record Interests(@NotNull @Size(max = 100) List<@NotBlank @Pattern(regexp = "[1-9][0-9]{0,18}") String> interestIds) {}
+    public record Interests(@NotNull @Size(max = 12) List<@NotBlank @Pattern(regexp = "[1-9][0-9]{0,18}") String> interestIds) {}
+
+    public record NotificationPreferencePatch(Boolean itineraryUpdatesEnabled, Boolean travelRemindersEnabled,
+                                              Boolean weatherAlertsEnabled, Boolean reviewInvitesEnabled) {}
 
     public static final class UpdateProfile {
         private String displayName;
         private String avatarUrl;
         private String bio;
+        private String phoneNumber;
+        private String residence;
+        private String preferredLanguage;
         private boolean hasDisplayName;
         private boolean hasAvatarUrl;
         private boolean hasBio;
+        private boolean hasPhoneNumber;
+        private boolean hasResidence;
+        private boolean hasPreferredLanguage;
 
         @JsonSetter public void setDisplayName(String value) { displayName = value; hasDisplayName = true; }
         @JsonSetter public void setAvatarUrl(String value) { avatarUrl = value; hasAvatarUrl = true; }
         @JsonSetter public void setBio(String value) { bio = value; hasBio = true; }
+        @JsonSetter public void setPhoneNumber(String value) { phoneNumber = value; hasPhoneNumber = true; }
+        @JsonSetter public void setResidence(String value) { residence = value; hasResidence = true; }
+        @JsonSetter public void setPreferredLanguage(String value) { preferredLanguage = value; hasPreferredLanguage = true; }
 
         public String displayName() { return displayName; }
         public String avatarUrl() { return avatarUrl; }
@@ -58,5 +70,11 @@ public final class AuthRequests {
         public boolean hasDisplayName() { return hasDisplayName; }
         public boolean hasAvatarUrl() { return hasAvatarUrl; }
         public boolean hasBio() { return hasBio; }
+        public String phoneNumber() { return phoneNumber; }
+        public String residence() { return residence; }
+        public String preferredLanguage() { return preferredLanguage; }
+        public boolean hasPhoneNumber() { return hasPhoneNumber; }
+        public boolean hasResidence() { return hasResidence; }
+        public boolean hasPreferredLanguage() { return hasPreferredLanguage; }
     }
 }

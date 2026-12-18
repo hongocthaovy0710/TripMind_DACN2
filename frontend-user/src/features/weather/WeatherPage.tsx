@@ -1,5 +1,6 @@
 import { Activity, ActivitySquare, Cloud, CloudDrizzle, CloudFog, CloudLightning, CloudMoon, CloudRain, CloudSnow, CloudSun, Droplets, MapPin, Moon, Search, Sun, Sunrise, Sunset, Thermometer, Wind, RefreshCw, type LucideIcon } from 'lucide-react-native'
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useLocalSearchParams } from 'expo-router'
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { AppIcon, Control, ResponsiveContainer } from '../../components/TripUI'
 import { Text, TextInput, brandFont, useBrandFonts } from '../../components/Typography'
@@ -65,8 +66,17 @@ export function WeatherPage() {
   const compact = width < 900
   const narrow = width < 430
   const fontsReady = useBrandFonts()
-  const [location, setLocation] = useState<WeatherLocation>(home)
-  const [draft, setDraft] = useState('')
+  const params = useLocalSearchParams<{ latitude?: string; longitude?: string; name?: string; destination?: string }>()
+  const destination = typeof params.destination === 'string' ? params.destination.trim().slice(0, 120) : ''
+  const [location, setLocation] = useState<WeatherLocation | null>(() => {
+    const name = typeof params.name === 'string' ? params.name.trim().slice(0, 180) : ''
+    const latitude = typeof params.latitude === 'string' && params.latitude.trim() ? Number(params.latitude) : NaN
+    const longitude = typeof params.longitude === 'string' && params.longitude.trim() ? Number(params.longitude) : NaN
+    if (!name || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180)
+      return destination ? null : home
+    return { name, region: '', latitude, longitude }
+  })
+  const [draft, setDraft] = useState(destination)
   const [suggestions, setSuggestions] = useState<PlaceSuggestion[]>([])
   const [searchBusy, setSearchBusy] = useState(false)
   const [searchMessage, setSearchMessage] = useState('')
@@ -77,7 +87,7 @@ export function WeatherPage() {
 
   useEffect(() => {
     const query = draft.trim()
-    if (query.length < 2) { setSuggestions([]); setSearchMessage(''); return }
+    if (query.length < 2) { setSuggestions([]); setSearchMessage(''); setSearchBusy(false); return }
     const controller = new AbortController()
     const timer = setTimeout(() => {
       setSearchBusy(true); setSearchMessage('')
@@ -91,6 +101,7 @@ export function WeatherPage() {
   }, [draft])
 
   useEffect(() => {
+    if (!location) return
     const controller = new AbortController()
     const cached = getWeatherCache(location)
     if (cached) setSnapshot({ location, forecast: cached.forecast, fetchedAt: cached.fetchedAt, stale: true })
@@ -111,7 +122,7 @@ export function WeatherPage() {
     return () => controller.abort()
   }, [location, retry])
 
-  const selectedLocationKey = weatherLocationKey(location)
+  const selectedLocationKey = location ? weatherLocationKey(location) : ''
   const displayedLocationKey = snapshot ? weatherLocationKey(snapshot.location) : ''
   const updatingDifferentPlace = requestState === 'loading' && !!snapshot && displayedLocationKey !== selectedLocationKey
   const activeForecast = snapshot?.forecast
@@ -204,7 +215,7 @@ export function WeatherPage() {
         <View accessibilityLiveRegion="polite" style={[styles.notice, { backgroundColor: theme.glass, borderColor: theme.glassBorder }]}>
           <Text style={[styles.noticeText, { color: theme.ink }]}>
             {updatingDifferentPlace
-              ? `Đang tải thời tiết cho ${location.name}; bên dưới vẫn là dữ liệu của ${snapshot.location.name}.`
+              ? `Đang tải thời tiết cho ${location?.name}; bên dưới vẫn là dữ liệu của ${snapshot.location.name}.`
               : requestState === 'error'
                 ? `${error} Đang giữ dữ liệu gần nhất của ${snapshot.location.name}.`
                 : `Đang làm mới dữ liệu của ${snapshot.location.name}; thông tin hiện tại được tải lúc ${fetchedTimeLabel(snapshot.fetchedAt, snapshot.forecast.timezone)}.`}
@@ -308,7 +319,11 @@ export function WeatherPage() {
         </WeatherSection>}
 
         <Text style={[styles.attribution, { color: theme.muted }]}>Nguồn dữ liệu: <Text accessibilityRole="link" onPress={() => { void Linking.openURL('https://open-meteo.com/') }} style={[styles.attributionLink, { color: theme.ink }]}>Open‑Meteo</Text> · Tọa độ địa điểm từ Geoapify. Dự báo có thể thay đổi.</Text>
-      </> : requestState === 'loading' ? <View style={[styles.emptyWeather, { backgroundColor: theme.glass, borderColor: theme.glassBorder }]}>
+      </> : !location ? <View style={[styles.emptyWeather, { backgroundColor: theme.glass, borderColor: theme.glassBorder }]}>
+        <MapPin size={34} color={theme.muted} />
+        <Text style={[styles.emptyTitle, { color: theme.ink }]}>Chọn địa điểm để xem dự báo</Text>
+        <Text style={[styles.emptyCopy, { color: theme.muted }]}>Lịch trình chưa lưu tọa độ. Chọn thành phố hoặc khu vực trong danh sách tìm kiếm.</Text>
+      </View> : requestState === 'loading' ? <View style={[styles.emptyWeather, { backgroundColor: theme.glass, borderColor: theme.glassBorder }]}>
         <ActivityIndicator color={theme.ink} size="large" />
         <Text style={[styles.emptyTitle, { color: theme.ink }]}>Đang tải thời tiết tại {location.name}…</Text>
         <Text style={[styles.emptyCopy, { color: theme.muted }]}>Nguồn dữ liệu thời tiết đang được kiểm tra.</Text>

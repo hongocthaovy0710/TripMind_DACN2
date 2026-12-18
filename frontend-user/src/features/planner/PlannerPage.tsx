@@ -2,7 +2,7 @@ import axios from 'axios'
 import { useRouter } from 'expo-router'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
-import { ArrowLeft, ArrowRight, Bike, CarFront, Check, ChevronDown, Circle, Footprints, MapPin, Search, Scooter, Sparkles, Star, X } from 'lucide-react-native'
+import { ArrowLeft, ArrowRight, Bike, CarFront, Check, ChevronDown, Circle, Footprints, MapPin, Search, Scooter, Sparkles, X } from 'lucide-react-native'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { ActionLink, AppIcon, Control, ResponsiveContainer } from '../../components/TripUI'
@@ -19,6 +19,8 @@ import { CatalogMessage } from '../catalog/EditorialUI'
 import { DestinationImage } from '../catalog/DestinationImage'
 import { GeoapifyAttribution } from '../catalog/PlaceDetails'
 import { TravelSuggestions } from '../catalog/TravelSuggestions'
+import { FavoriteButton } from '../catalog/Favorites'
+import { VisitProgress } from '../trips/VisitProgress'
 import { useCatalogResource } from '../catalog/useCatalogResource'
 import { MapCanvas } from '../maps/MapCanvas'
 import { Chip, DateField, Field, Message, dateLabel, moneyLabel, paces, today, transports, tripDays, validDate } from '../trips/TripControls'
@@ -57,7 +59,7 @@ export function PlannerPage() {
     </View>
     <ResponsiveContainer style={styles.content}>
     {session.status === 'loading' ? <CatalogMessage loading message="Đang kiểm tra phiên đăng nhập…" />
-      : session.status === 'authenticated' ? <Wizard key={session.profile?.id} />
+      : session.status === 'authenticated' ? <Wizard key={session.profile?.id} profileInterests={session.profile?.interestIds ?? []} />
       : <View style={styles.panel}>
         <Text style={styles.sectionTitle}>Đăng nhập để lập lịch trình</Text>
         <Text style={styles.copy}>Dùng tài khoản TripMind để xem và lưu đề xuất của bạn.</Text>
@@ -67,7 +69,7 @@ export function PlannerPage() {
   </View>
 }
 
-function Wizard() {
+function Wizard({ profileInterests }: { profileInterests: string[] }) {
   const router = useRouter()
   const { width } = useWindowDimensions()
   const wide = width >= 960
@@ -91,6 +93,15 @@ function Wizard() {
   const [candidateSearch, setCandidateSearch] = useState('')
   const [candidateCategory, setCandidateCategory] = useState('Tất cả')
   const [proposal, setProposal] = useState<PlannerProposal>()
+  const [previewVisits, setPreviewVisits] = useState<{ proposalId: string; ids: number[] }>()
+  const visitedIds = previewVisits && previewVisits.proposalId === proposal?.id ? previewVisits.ids : []
+  function togglePreviewVisit(candidateId: number) {
+    if (!proposal) return
+    setPreviewVisits(current => {
+      const ids = current?.proposalId === proposal.id ? current.ids : []
+      return { proposalId: proposal.id, ids: ids.includes(candidateId) ? ids.filter(id => id !== candidateId) : [...ids, candidateId] }
+    })
+  }
   const [busy, setBusy] = useState(false)
   const pending = useRef(false)
   const interests = useCatalogResource(recommendationService.interests)
@@ -304,6 +315,13 @@ function Wizard() {
             <AppIcon icon={modes[mode]} size={17} /><Text style={styles.label}>{transports[mode]}</Text>
           </Control>)}</View>
           <Text style={styles.label}>Sở thích</Text>
+          {!!profileInterests.length && interests.status === 'ready' && <View style={styles.wrap}>
+            <Chip label="Dùng sở thích trong hồ sơ" disabled={busy} press={() => {
+              const saved = new Set(profileInterests)
+              edit('interests', interests.data.filter(item => saved.has(item.id)).slice(0,12).map(item => Number(item.id)))
+            }} />
+            {!!draft.interests.length && <Chip label="Xóa lựa chọn" disabled={busy} press={() => edit('interests', [])} />}
+          </View>}
           {interests.status === 'ready' ? <View style={styles.wrap}>{interests.data.map(interest => {
             const id = Number(interest.id)
             const active = draft.interests.includes(id)
@@ -381,7 +399,8 @@ function Wizard() {
             <Text style={styles.label}>Tìm lại điểm ghé</Text>
           </Control>
         </>}
-        {step === 3 && proposal && <Preview proposal={proposal} />}
+        {step === 3 && proposal && <Preview key={proposal.id} proposal={proposal} visitedIds={visitedIds}
+          toggleVisit={togglePreviewVisit} busy={busy} />}
         {!!failure && <View style={styles.error}><Message error>{failure}</Message>
           <Text style={styles.small}>Các thông tin bạn đã nhập vẫn được giữ.</Text></View>}
         <View style={styles.actions}>
@@ -394,7 +413,7 @@ function Wizard() {
               if (step === 1) void collect()
               if (step === 2) void generate()
               if (step === 3 && proposal) void run(async () => {
-                const result = await plannerService.save(proposal.id)
+                const result = await plannerService.save(proposal.id, visitedIds)
                 router.replace({ pathname: '/trips/[id]', params: { id: result.trip.id, notice: 'created' } })
               })
             }} />
@@ -462,14 +481,19 @@ function PreviewSidebar({ proposal, draft, destination }: { proposal: PlannerPro
   </>
 }
 
-function Preview({ proposal }: { proposal: PlannerProposal }) {
+function Preview({ proposal, visitedIds, toggleVisit, busy }: {
+  proposal: PlannerProposal; visitedIds: number[]; toggleVisit: (id: number) => void; busy: boolean
+}) {
   const stops = proposal.days.flatMap(day => day.stops)
   const hasTravel = stops.some(stop => stop.travelMinutes != null)
   const { width } = useWindowDimensions()
   const [openDays, setOpenDays] = useState<Set<number>>(() => new Set([0]))
-  const [actionNotice, setActionNotice] = useState('')
   return <>
     <Heading>Xem trước lịch trình</Heading>
+    <VisitProgress visited={visitedIds.length} total={stops.length}>
+      <Text style={styles.small}>Bạn đã đánh dấu tất cả các điểm trong bản xem trước.</Text>
+    </VisitProgress>
+    <Text style={styles.small}>Dấu tích trong bản xem trước sẽ được đồng bộ khi bạn lưu chuyến đi.</Text>
     <Text style={styles.copy}>Thời gian tham quan là ước tính.{hasTravel ? ' Thời gian và khoảng cách giữa các điểm lấy từ Geoapify.' : ''}</Text>
     {proposal.budgetAmount != null && <SummaryLine label="Ngân sách mục tiêu">{moneyLabel(String(proposal.budgetAmount), 'VND')}</SummaryLine>}
     {proposal.notices.map(notice => <Message key={notice}>{notice}</Message>)}
@@ -501,12 +525,16 @@ function Preview({ proposal }: { proposal: PlannerProposal }) {
                 <Control accessibilityRole="link" accessibilityLabel={`Mở ${stop.place.name} trên bản đồ`}
                   onPress={()=>{void Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(stop.place.address||stop.place.name)}`)}}
                   style={styles.previewAction}><AppIcon icon={MapPin} size={16}/><Text style={styles.small}>Bản đồ</Text></Control>
-                <Control accessibilityRole="button" accessibilityLabel="Yêu thích sau khi lưu chuyến đi"
-                  onPress={()=>setActionNotice('Hãy lưu chuyến đi trước để đồng bộ yêu thích và trạng thái tham quan.')}
-                  style={styles.previewAction}><AppIcon icon={Star} size={16} color="#B98431"/></Control>
-                <Control accessibilityRole="button" accessibilityLabel="Đánh dấu đã tham quan sau khi lưu chuyến đi"
-                  onPress={()=>setActionNotice('Hãy lưu chuyến đi trước để đồng bộ yêu thích và trạng thái tham quan.')}
-                  style={styles.previewAction}><AppIcon icon={Circle} size={16} color={colors.mid}/></Control>
+                {stop.place.placeId ? <FavoriteButton place={{placeId:stop.place.placeId}} name={stop.place.name} star labeled />
+                  : stop.place.externalId && <FavoriteButton place={{externalId:stop.place.externalId}} name={stop.place.name} star labeled />}
+                <Control accessibilityRole="button" accessibilityState={{selected:visitedIds.includes(stop.place.id)}}
+                  accessibilityLabel={visitedIds.includes(stop.place.id)?'Bỏ đánh dấu đã ghé thăm':'Đánh dấu đã ghé thăm'}
+                  disabled={busy} onPress={()=>toggleVisit(stop.place.id)}
+                  style={[styles.previewAction,{minHeight:44}]}>
+                  <AppIcon icon={visitedIds.includes(stop.place.id)?Check:Circle} size={18}
+                    color={visitedIds.includes(stop.place.id)?'#23734C':colors.mid}/>
+                  <Text style={styles.small}>{visitedIds.includes(stop.place.id)?'Đã ghé thăm':'Đánh dấu đã đi'}</Text>
+                </Control>
               </View>
             </View>
           </View>
@@ -518,7 +546,6 @@ function Preview({ proposal }: { proposal: PlannerProposal }) {
       <Text style={styles.small}>Marker được đánh số theo thứ tự gợi ý. Tuyến đường chỉ hiện khi dịch vụ bản đồ và dữ liệu lộ trình khả dụng.</Text>
       <PlannerPreviewMap proposal={proposal} />
     </View>
-    {!!actionNotice&&<Message>{actionNotice}</Message>}
     {(hasTravel || stops.some(stop => stop.place.source === 'geoapify')) && <GeoapifyAttribution />}
   </>
 }

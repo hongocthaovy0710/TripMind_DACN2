@@ -112,7 +112,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           <View style={styles.compactGrid}>
             <MenuLink {...primaryLinks[3]} close={closeMenu} />
             <MenuLink route="/support" title="Hỗ trợ" icon={Menu} close={closeMenu} />
-            {profile && accountLinks.filter(({ route }) => route !== '/trips').map(item => <MenuLink key={item.route} {...item} close={closeMenu} />)}
+            {profile && accountLinks.map(item => <MenuLink key={item.route} {...item} close={closeMenu} />)}
             {profile ? logoutItem : authReady && <View style={styles.compactActions}>
               <ActionLink href="/login" label="Đăng nhập" />
               <ActionLink href="/register" label="Đăng ký" variant="quiet" />
@@ -131,7 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     {!desktop && <SafeAreaView edges={['bottom']} style={styles.tabsSurface}>
       <View style={styles.tabs} accessibilityRole={Platform.OS === 'web' ? 'navigation' : 'tablist'} accessibilityLabel="Điều hướng di động">
         {mobileTabs.map(({ route, title, icon }) => {
-          const active = isActiveRoute(pathname, route) || (route === '/profile' && ['/favorites', '/travel-history', '/settings'].includes(pathname))
+          const active = isActiveRoute(pathname, route) || (route === '/profile' && ['/favorites', '/settings'].includes(pathname))
           const ai = route === '/ai-planner'
           return <Link key={route} href={route} asChild>
             <Control accessibilityRole={Platform.OS === 'web' ? 'link' : 'tab'}

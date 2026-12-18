@@ -92,6 +92,8 @@ EXPO_PUBLIC_API_URL=http://localhost:8080
 
 `EXPO_PUBLIC_*` được đưa vào bundle frontend, vì vậy chỉ đặt giá trị công khai ở đây. Không đặt mật khẩu database, Gemini secret, Geoapify server key hoặc SMTP password vào frontend.
 
+Nếu dùng chung `.env.local` cho Expo Web và Expo Go, đặt `EXPO_PUBLIC_WEB_API_URL=http://localhost:8080` cho trình duyệt trên máy phát triển và dùng `EXPO_PUBLIC_API_URL` để trỏ điện thoại đến IP LAN của backend. Mở Web bằng cùng hostname `localhost` để cookie phiên hoạt động.
+
 ### 2. Cấu hình Backend và Supabase
 
 Từ thư mục gốc repository, tạo file cấu hình local:

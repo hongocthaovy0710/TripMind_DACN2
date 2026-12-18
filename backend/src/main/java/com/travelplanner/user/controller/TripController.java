@@ -6,6 +6,7 @@ import com.travelplanner.user.dto.response.TripResponses.*;
 import com.travelplanner.user.security.AuthRateLimiter;
 import com.travelplanner.user.service.AuthService;
 import com.travelplanner.user.service.EmailNotificationService;
+import com.travelplanner.user.service.FavoriteService;
 import com.travelplanner.user.service.TripService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -24,12 +25,15 @@ public class TripController {
     private final AuthService auth;
     private final EmailNotificationService notifications;
     private final AuthRateLimiter limiter;
+    private final FavoriteService favorites;
 
-    public TripController(TripService trips, AuthService auth, EmailNotificationService notifications, AuthRateLimiter limiter) {
+    public TripController(TripService trips, AuthService auth, EmailNotificationService notifications, AuthRateLimiter limiter,
+                          FavoriteService favorites) {
         this.trips = trips;
         this.auth = auth;
         this.notifications = notifications;
         this.limiter = limiter;
+        this.favorites = favorites;
     }
 
     @GetMapping
@@ -43,8 +47,25 @@ public class TripController {
     @ResponseStatus(HttpStatus.CREATED)
     public Details create(@AuthenticationPrincipal Jwt jwt, @Valid @RequestBody TripInput input) { return trips.create(owner(jwt),input); }
 
+    @PostMapping("/{id}/copy")
+    @ResponseStatus(HttpStatus.CREATED)
+    public Details copy(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @Valid @RequestBody CopyTrip input) {
+        return trips.copy(owner(jwt),id,input);
+    }
+
     @GetMapping("/{id}")
     public Details get(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id) { return trips.get(owner(jwt),id); }
+
+    @GetMapping("/statistics")
+    public Statistics statistics(@AuthenticationPrincipal Jwt jwt) {
+        UUID account = owner(jwt);
+        return trips.statistics(account, favorites.count(account));
+    }
+
+    @GetMapping("/visited-places")
+    public TravelMap travelMap(@AuthenticationPrincipal Jwt jwt, @RequestParam(defaultValue="0") int page) {
+        return trips.travelMap(owner(jwt),page);
+    }
 
     @PostMapping("/{id}/email-confirmation")
     @ResponseStatus(HttpStatus.ACCEPTED)
@@ -100,6 +121,12 @@ public class TripController {
     @DeleteMapping("/{id}/days/{dayId}/activities/{activityId}")
     public Details deleteActivity(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID dayId,
                                   @PathVariable UUID activityId) { return trips.removeActivity(owner(jwt),id,dayId,activityId); }
+
+    @PutMapping("/{id}/days/{dayId}/activities/{activityId}/visit")
+    public Details visit(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID dayId,
+                         @PathVariable UUID activityId, @Valid @RequestBody VisitChange input) {
+        return trips.visit(owner(jwt), id, dayId, activityId, input.visited());
+    }
 
     @PutMapping("/{id}/days/{dayId}/activity-order")
     public Details order(@AuthenticationPrincipal Jwt jwt, @PathVariable UUID id, @PathVariable UUID dayId,

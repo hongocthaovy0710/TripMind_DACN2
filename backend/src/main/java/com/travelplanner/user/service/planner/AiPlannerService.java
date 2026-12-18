@@ -79,8 +79,8 @@ public class AiPlannerService {
             chosen.forEach(entry -> index.put(entry.view().id(), entry));
             var saved = validated.stream().map(day -> day.stops().stream().map(stop -> {
                 var entry = index.get(stop.place().id());
-                return new PlannedStop(entry.placeId(), entry.external(), entry.coordinate(), stop.place().name(),
-                        stop.startsAt(), stop.endsAt(), stop.visitMinutes(), stop.travelMinutes());
+                return new PlannedStop(stop.place().id(), entry.placeId(), entry.external(), entry.coordinate(), stop.place().name(),
+                        stop.startsAt(), stop.endsAt(), stop.visitMinutes(), stop.travelMinutes(), false);
             }).toList()).toList();
             var id = UUID.randomUUID();
             var expires = Instant.now().plus(TTL);
@@ -91,13 +91,19 @@ public class AiPlannerService {
         }
     }
 
-    public Details save(UUID owner, UUID proposalId) {
+    public Details save(UUID owner, UUID proposalId, List<Integer> visitedIds) {
         var proposal = proposals.get(proposalId, owner);
+        var visited = Set.copyOf(visitedIds);
+        var candidates = proposal.days().stream().flatMap(List::stream).map(PlannedStop::candidateId).toList();
+        if (!candidates.containsAll(visited))
+            throw ApiException.validation("Chỉ có thể đánh dấu điểm ghé thuộc lịch trình này.");
+        var plan = proposal.days().stream().map(day -> day.stream()
+                .map(stop -> stop.withVisited(visited.contains(stop.candidateId()))).toList()).toList();
         var prefs = proposal.prefs();
         var input = new TripInput(prefs.title(), prefs.startDate(), prefs.endDate(), prefs.partySize(), null, List.of(),
                 List.of(prefs.regionId()), prefs.interestIds(), prefs.travelStyle(), Transport.valueOf(prefs.transportMode().name()),
                 prefs.budgetAmount(), "VND", null, null, proposalId, null, List.of());
-        return trips.createFromPlanner(owner, input, proposal.days());
+        return trips.createFromPlanner(owner, input, plan);
     }
 
     private static int dayCount(Preferences prefs) {

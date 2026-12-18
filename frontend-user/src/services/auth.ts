@@ -14,6 +14,13 @@ export type Profile = {
   interestIds: string[]
   emailVerified: boolean
   emailVerificationRequired: boolean
+  joinedAt?: string
+  phoneNumber?: string | null
+  residence?: string | null
+  preferredLanguage?: 'vi' | 'en' | null
+  profileUpdatedAt?: string | null
+  emailVerifiedAt?: string | null
+  extendedProfileAvailable?: boolean
 }
 export type NotificationPreferences = {
   itineraryUpdatesEnabled: boolean; travelRemindersEnabled: boolean
@@ -199,7 +206,7 @@ export const userService = {
     return data
   },
 
-  async update(payload: { displayName: string; bio: string | null }) {
+  async update(payload: Partial<Pick<Profile, 'displayName' | 'bio' | 'avatarUrl' | 'phoneNumber' | 'residence' | 'preferredLanguage'>>) {
     const { data } = await api.patch<Profile>('/api/v1/me', payload)
     if (state.status === 'authenticated') publish({ status: 'authenticated', profile: data })
   },
@@ -222,11 +229,11 @@ export const userService = {
     return (await api.get<LoginSession[]>('/api/v1/me/sessions')).data
   },
 
-  async notificationPreferences() {
-    return (await api.get<NotificationPreferences>('/api/v1/me/notification-preferences')).data
+  async notificationPreferences(signal?: AbortSignal) {
+    return (await api.get<NotificationPreferences>('/api/v1/me/notification-preferences', { signal })).data
   },
-  async updateNotificationPreferences(value: NotificationPreferences) {
-    return (await api.put<NotificationPreferences>('/api/v1/me/notification-preferences', value)).data
+  async updateNotificationPreferences(value: Partial<NotificationPreferences>) {
+    return (await api.patch<NotificationPreferences>('/api/v1/me/notification-preferences', value)).data
   },
 
   async revoke(id: string) {

@@ -2,7 +2,18 @@ package com.travelplanner.user.service;
 
 import com.travelplanner.user.dto.response.TripResponses.Details;
 import com.travelplanner.user.dto.response.AuthResponses.Profile;
+import jakarta.mail.MessagingException;
+import org.eclipse.angus.mail.smtp.SMTPAddressFailedException;
+import org.eclipse.angus.mail.smtp.SMTPSendFailedException;
+import org.eclipse.angus.mail.util.MailConnectException;
+import org.springframework.mail.MailAuthenticationException;
+import org.springframework.mail.MailSendException;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
+
+import java.util.ArrayDeque;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 
 @Service
 public class EmailService {
@@ -15,6 +26,36 @@ public class EmailService {
     }
 
     public boolean available() { return provider.available(); }
+
+    void sendCrmMessage(String recipient, String subject, String body) {
+        String html = "<p>" + HtmlUtils.htmlEscape(body).replace("\n", "<br>") + "</p>";
+        provider.send(recipient, subject, html, body);
+    }
+
+    enum CrmFailure { TEMPORARY, PERMANENT, UNKNOWN }
+
+    static CrmFailure crmFailure(RuntimeException error) {
+        var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+        var pending = new ArrayDeque<Throwable>();
+        pending.add(error);
+        while (!pending.isEmpty()) {
+            Throwable cause = pending.removeFirst();
+            if (!seen.add(cause)) continue;
+            if (cause instanceof MailAuthenticationException) return CrmFailure.PERMANENT;
+            if (cause instanceof MailConnectException) return CrmFailure.TEMPORARY;
+            int code = switch (cause) {
+                case SMTPAddressFailedException failure -> failure.getReturnCode();
+                case SMTPSendFailedException failure -> failure.getReturnCode();
+                default -> 0;
+            };
+            if (code >= 400 && code < 500) return CrmFailure.TEMPORARY;
+            if (code >= 500 && code < 600) return CrmFailure.PERMANENT;
+            if (cause instanceof MailSendException send) Collections.addAll(pending, send.getMessageExceptions());
+            if (cause instanceof MessagingException mail && mail.getNextException() != null) pending.add(mail.getNextException());
+            if (cause.getCause() != null) pending.add(cause.getCause());
+        }
+        return CrmFailure.UNKNOWN;
+    }
 
     public void sendPasswordReset(String recipient, String link) {
         deliver(recipient, templates.passwordReset(link));

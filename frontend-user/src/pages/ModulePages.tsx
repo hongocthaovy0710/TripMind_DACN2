@@ -1,23 +1,26 @@
 import { Text } from '../components/Typography'
 import type { Href } from 'expo-router'
-import { CloudSun, Compass, Heart, Hotel, KeyRound, LifeBuoy, Route, Shield, UserRound, Utensils, type LucideIcon } from 'lucide-react-native'
+import { Compass, KeyRound, LifeBuoy, Shield, UserRound, type LucideIcon } from 'lucide-react-native'
 import type { ReactNode } from 'react'
 import { StyleSheet, Switch, View } from 'react-native'
-import { ActionLink, AppIcon, Badge, EmptyState, ResponsiveContainer } from '../components/TripUI'
+import { ActionLink, AppIcon, ResponsiveContainer } from '../components/TripUI'
 import { colors, fontWeight, radius, space } from '../theme'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useScreenRefresh } from '../hooks/useScreenRefresh'
 import { userService, type NotificationPreferences } from '../services/auth'
 import { AppText } from '../features/auth/ui'
+import { CrmPreferencesCard } from '../features/auth/CrmPreferencesCard'
+import { tripError } from '../services/trips'
+import { CatalogMessage } from '../features/catalog/EditorialUI'
 
 type ModuleProps = {
-  icon: LucideIcon; title: string; description: string; children: ReactNode; badge?: string
+  icon: LucideIcon; title: string; description: string; children: ReactNode
 }
 
-function ModulePage({ icon, title, description, badge, children }: ModuleProps) {
+function ModulePage({ icon, title, description, children }: ModuleProps) {
   return <ResponsiveContainer style={styles.page}>
     <View style={styles.intro}>
       <View style={styles.icon}><AppIcon icon={icon} size={27} /></View>
-      {badge && <Badge>{badge}</Badge>}
       <Text accessibilityRole="header" style={styles.title}>{title}</Text>
       <Text style={styles.copy}>{description}</Text>
     </View>
@@ -25,37 +28,36 @@ function ModulePage({ icon, title, description, badge, children }: ModuleProps) 
   </ResponsiveContainer>
 }
 
-const upcoming = {
-  weather: { icon: CloudSun, title: 'Thời tiết', description: 'Theo dõi dự báo theo điểm đến và ngày khởi hành.',
-    detail: 'Dữ liệu dự báo sẽ hiển thị khi TripMind kết nối nguồn thời tiết.', href: '/explore', action: 'Khám phá điểm đến' },
-  hotels: { icon: Hotel, title: 'Khách sạn', description: 'Tìm chỗ ở phù hợp với kế hoạch và ngân sách.',
-    detail: 'Danh sách chỗ ở sẽ xuất hiện khi tính năng gợi ý khách sạn có dữ liệu.', href: '/explore', action: 'Khám phá điểm đến' },
-  restaurants: { icon: Utensils, title: 'Nhà hàng', description: 'Tìm nơi ăn uống theo điểm đến của bạn.',
-    detail: 'Gợi ý ăn uống sẽ xuất hiện khi TripMind có dữ liệu nhà hàng.', href: '/explore', action: 'Khám phá điểm đến' },
-  favorites: { icon: Heart, title: 'Địa điểm yêu thích', description: 'Khu vực lưu những nơi bạn muốn ghé thăm.',
-    detail: 'Bạn sẽ có thể lưu địa điểm yêu thích khi tính năng khám phá được triển khai.', href: '/explore', action: 'Mở trang khám phá' },
-  'travel-history': { icon: Route, title: 'Lịch sử du lịch', description: 'Xem lại các chuyến đi bạn đã hoàn thành.',
-    detail: 'Lịch sử sẽ hiển thị khi TripMind hỗ trợ ghi nhận chuyến đi đã hoàn thành.', href: '/trips', action: 'Về chuyến đi của tôi' },
-} satisfies Record<string, { icon: LucideIcon; title: string; description: string; detail: string; href: Href; action: string }>
-
-export function UpcomingPage({ name }: { name: keyof typeof upcoming }) {
-  const page = upcoming[name]
-  return <ModulePage {...page} badge="Đang phát triển">
-    <EmptyState icon={page.icon} title="Chưa có dữ liệu" detail={page.detail} href={page.href} action={page.action} />
-  </ModulePage>
-}
-
 export function SettingsPage() {
   const [preferences,setPreferences]=useState<NotificationPreferences|null>(null)
   const [error,setError]=useState<string|null>(null)
   const [saved,setSaved]=useState(false)
-  useEffect(()=>{void userService.notificationPreferences().then(setPreferences).catch(()=>setError('Không tải được cài đặt email.'))},[])
+  const [loading,setLoading]=useState(true)
+  const [saving,setSaving]=useState(false)
+  const pending=useRef(false)
+  const readRequest=useRef<AbortController | null>(null)
+  const reload=useCallback(async () => {
+    if(pending.current)return
+    readRequest.current?.abort()
+    const controller=new AbortController()
+    readRequest.current=controller
+    setLoading(true);setError(null)
+    try {
+      const value=await userService.notificationPreferences(controller.signal)
+      if(!controller.signal.aborted)setPreferences(value)
+    }
+    catch(failure) {if(!controller.signal.aborted)setError(tripError(failure))}
+    finally {if(!controller.signal.aborted)setLoading(false)}
+  },[])
+  useScreenRefresh(reload)
+  useEffect(()=>()=>readRequest.current?.abort(),[])
   async function toggle(key:keyof NotificationPreferences,value:boolean) {
-    if(!preferences)return
-    setError(null);setSaved(false)
+    if(!preferences||pending.current||loading||preferences[key]===value)return
+    pending.current=true;setSaving(true);setError(null);setSaved(false)
     const next={...preferences,[key]:value};setPreferences(next)
-    try{setPreferences(await userService.updateNotificationPreferences(next));setSaved(true)}
-    catch{setPreferences(preferences);setError('Không lưu được cài đặt. Hãy thử lại.')}
+    try{setPreferences(await userService.updateNotificationPreferences({[key]:value}));setSaved(true)}
+    catch(failure){setPreferences(preferences);setError(tripError(failure))}
+    finally {pending.current=false;setSaving(false)}
   }
   const options: {key:keyof NotificationPreferences;label:string;description:string}[]=[
     {key:'itineraryUpdatesEnabled',label:'Cập nhật lịch trình',description:'Email khi chuyến đi được cập nhật hoặc hủy.'},
@@ -70,14 +72,17 @@ export function SettingsPage() {
     </View>
     <View style={styles.emailSettings}>
       <Text accessibilityRole="header" style={styles.emailTitle}>Email chăm sóc chuyến đi</Text>
-      <AppText>Email bảo mật như xác minh, đặt lại mật khẩu và thay đổi mật khẩu luôn được gửi khi tính năng bật.</AppText>
-      {error&&<AppText>{error}</AppText>}{saved&&<AppText>Đã lưu cài đặt.</AppText>}
-      {!preferences&&<AppText>Đang tải…</AppText>}
+      <AppText>Tùy chọn này áp dụng cho email chuyến đi. Email xác minh và mật khẩu được quản lý riêng.</AppText>
+      {error&&<CatalogMessage message={error} retry={()=>{void reload()}} />}
+      {saved&&<View accessibilityLiveRegion="polite"><AppText>Đã lưu cài đặt.</AppText></View>}
+      {(loading||saving)&&<CatalogMessage loading message={saving?'Đang lưu cài đặt…':'Đang tải cài đặt…'} />}
       {preferences&&options.map(option=><View key={option.key} style={styles.preferenceRow}>
         <View style={styles.preferenceCopy}><AppText kind="label">{option.label}</AppText><AppText>{option.description}</AppText></View>
-        <Switch value={preferences[option.key]} onValueChange={value=>void toggle(option.key,value)} />
+        <Switch accessibilityLabel={option.label} disabled={saving||loading} value={preferences[option.key]}
+          onValueChange={value=>void toggle(option.key,value)} trackColor={{ false: colors.line, true: colors.primary }} />
       </View>)}
     </View>
+    <CrmPreferencesCard />
   </ModulePage>
 }
 

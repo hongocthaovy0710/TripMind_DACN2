@@ -11,7 +11,7 @@ public final class PlannerResponses {
     private PlannerResponses() {}
 
     public record Candidate(int id, String name, String address, String source, String category,
-                            double latitude, double longitude, String attribution) {}
+                            double latitude, double longitude, String attribution, UUID placeId, String externalId) {}
     public record Batch(UUID id, Instant expiresAt, List<Candidate> candidates, List<String> notices) {}
     public record Stop(Candidate place, LocalTime startsAt, LocalTime endsAt, int visitMinutes,
                        Integer travelMinutes, Double distanceMeters) {}

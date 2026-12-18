@@ -1,0 +1,2 @@
+id,trip_id,provider,external_id,name,address,region,latitude,longitude,attribution,attribution_url,is_saved
+42000000-0000-4000-8000-000000000001,40000000-0000-4000-8000-000000000001,geoapify,0123456789abcdef,Điểm ngoài hư cấu Demo,,,,,,,t

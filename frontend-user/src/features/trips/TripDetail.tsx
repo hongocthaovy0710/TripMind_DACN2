@@ -1,8 +1,8 @@
 import { useLocalSearchParams, useRouter } from 'expo-router'
 import { LinearGradient } from 'expo-linear-gradient'
-import { ArrowLeft, CheckCircle2, Circle, MapPin, Star } from 'lucide-react-native'
+import { ArrowLeft, CheckCircle2, Circle, MapPin } from 'lucide-react-native'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Animated, Linking, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
+import { Linking, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { ActionLink, AppIcon, Control, ResponsiveContainer } from '../../components/TripUI'
 import { Text, brandFont, useBrandFonts } from '../../components/Typography'
 import { CatalogMessage, EditorialHeading } from '../catalog/EditorialUI'
@@ -12,10 +12,15 @@ import { useCatalogResource } from '../catalog/useCatalogResource'
 import { TripMap } from '../maps/TripMap'
 import { tripError, tripService, type Activity, type ActivityInput, type Day, type SavedPlace, type TripDetail, type TripStatus } from '../../services/trips'
 import { colors, space } from '../../theme'
-import { Chip, dateLabel, Dialog, Field, Message, moneyLabel, moneyPattern, paces, parties, statuses, transports, tripDays, ui } from './TripControls'
+import { Chip, DateField, dateLabel, Dialog, Field, Message, moneyLabel, moneyPattern, paces, parties, statuses, today, transports, tripDays, ui, validDate } from './TripControls'
 import { TravelSuggestions } from '../catalog/TravelSuggestions'
+import { FavoriteButton } from '../catalog/Favorites'
+import { VisitProgress } from './VisitProgress'
+import { useScreenRefresh } from '../../hooks/useScreenRefresh'
+import { requestId } from '../../utils/requestId'
+import { TripPacking, TripSpending } from './TripTools'
 
-type Tab = 'Tổng quan' | 'Lịch trình' | 'Bản đồ' | 'Địa điểm' | 'Thành viên'
+type Tab = 'Tổng quan' | 'Lịch trình' | 'Bản đồ' | 'Địa điểm' | 'Thành viên' | 'Chi tiêu' | 'Hành lý'
 type Confirmation = { title: string; copy: string; label: string; action: () => Promise<void> }
 type Mutation = (request: () => Promise<TripDetail>, notice?: string) => Promise<boolean>
 
@@ -38,8 +43,12 @@ function TripWorkspace({initial,notice}: {initial: TripDetail; notice?: string})
   const [error,setError]=useState('')
   const [busy,setBusy]=useState(false)
   const pending=useRef(false)
+  const readRequest=useRef<AbortController | null>(null)
   const [confirm,setConfirm]=useState<Confirmation>()
   const [name,setName]=useState('')
+  const [copyDate,setCopyDate]=useState<string>()
+  const [copyError,setCopyError]=useState('')
+  const copyRequest=useRef<{ date: string; id: string } | undefined>(undefined)
   const router=useRouter()
   const {width}=useWindowDimensions()
   const fontsReady=useBrandFonts()
@@ -47,8 +56,24 @@ function TripWorkspace({initial,notice}: {initial: TripDetail; notice?: string})
   const id=t.id
   const duration=tripDays(t.startDate,t.endDate)
 
+  const refresh=useCallback(async()=>{
+    if(pending.current)return
+    readRequest.current?.abort()
+    const controller=new AbortController()
+    readRequest.current=controller
+    try {
+      const latest=await tripService.detail(id,controller.signal)
+      if(!controller.signal.aborted)setData(latest)
+    } catch(failure) {
+      if(!controller.signal.aborted)setError(tripError(failure))
+    }
+  },[id])
+  useScreenRefresh(refresh,false)
+  useEffect(()=>()=>readRequest.current?.abort(),[])
+
   const mutate:Mutation=async(request,message='Đã lưu thay đổi.')=>{
     if (pending.current) return false
+    readRequest.current?.abort()
     pending.current=true;setBusy(true);setError('');setNotice('')
     try {setData(await request());setNotice(message);return true}
     catch (failure) {setError(tripError(failure));return false}
@@ -56,6 +81,7 @@ function TripWorkspace({initial,notice}: {initial: TripDetail; notice?: string})
   }
   async function remove() {
     if (pending.current) return
+    readRequest.current?.abort()
     pending.current=true;setBusy(true);setError('')
     try {await tripService.remove(id);router.replace('/trips')}
     catch(failure) {setError(tripError(failure))}
@@ -72,8 +98,21 @@ function TripWorkspace({initial,notice}: {initial: TripDetail; notice?: string})
     finally { pending.current=false;setBusy(false) }
   }
 
+  async function copyTrip() {
+    if (!copyDate || !validDate(copyDate) || pending.current) return
+    pending.current=true;setBusy(true);setCopyError('')
+    try {
+      if (copyRequest.current?.date!==copyDate) copyRequest.current={date:copyDate,id:requestId()}
+      const copied=await tripService.copy(id,copyDate,copyRequest.current.id)
+      setCopyDate(undefined)
+      router.replace({pathname:'/trips/[id]',params:{id:copied.trip.id,notice:'created'}})
+    } catch (failure) { setCopyError(tripError(failure)) }
+    finally { pending.current=false;setBusy(false) }
+  }
+
   async function setActivityVisited(dayId: string, activity: Activity, visited: boolean) {
     if (pending.current) return
+    readRequest.current?.abort()
     const previous = data
     const status: ActivityInput['status'] = visited ? 'DONE' : 'PLANNED'
     const optimistic = { ...data, days: data.days.map(day => day.id !== dayId ? day : {
@@ -84,7 +123,7 @@ function TripWorkspace({initial,notice}: {initial: TripDetail; notice?: string})
     setError('')
     setData(optimistic)
     try {
-      setData(await tripService.activity(id, dayId, activityInput(activity, status), activity.id))
+      setData(await tripService.visit(id, dayId, activity.id, visited))
     } catch (failure) {
       setData(previous)
       setError(tripError(failure))
@@ -94,7 +133,29 @@ function TripWorkspace({initial,notice}: {initial: TripDetail; notice?: string})
     }
   }
 
-  const favoriteUnavailable = () => setNotice('Yêu thích đang chờ API và schema đã được xác minh; hiện TripMind chưa lưu trạng thái này.')
+  const places = data.days.flatMap(day => day.activities).filter(activity => activity.status !== 'SKIPPED'
+    && (activity.placeId || activity.externalPlaceId))
+  const visitedPlaces = places.filter(activity => activity.status === 'DONE')
+  const tabs: Tab[]=['Tổng quan','Lịch trình','Bản đồ','Địa điểm','Thành viên']
+  if(data.tripToolsAvailable)tabs.push('Chi tiêu','Hành lý')
+  const todayPlan=data.days.find(day=>localTripClock(day.timeZone).date===day.travelDate)
+  const pendingToday=todayPlan?.activities.filter(item=>item.status==='PLANNED') ?? []
+  const timeNow=todayPlan ? localTripClock(todayPlan.timeZone).time : ''
+  const nextActivity=pendingToday.filter(item=>item.startsAt && item.startsAt.slice(0,5)>=timeNow)
+    .sort((left,right)=>(left.startsAt ?? '').localeCompare(right.startsAt ?? ''))[0]
+    ?? pendingToday.find(item=>!item.startsAt)
+  const nextDay=data.days.find(day=>day.travelDate>localTripClock(day.timeZone).date
+    && day.activities.some(item=>item.status==='PLANNED'))
+  const nextDayActivity=nextDay?.activities.find(item=>item.status==='PLANNED')
+  const weatherPoint=(todayPlan?.activities ?? []).find(item=>item.latitude!=null && item.longitude!=null)
+    ?? data.days.flatMap(day=>day.activities).find(item=>item.latitude!=null && item.longitude!=null)
+  const destination=data.destinations[0]?.name || data.trip.destinations || ''
+  const confirmCompletion = () => setConfirm({ title: 'Hoàn thành chuyến đi?',
+    copy: 'Xác nhận chuyến đi đã hoàn thành để chuyển sang danh sách Đã hoàn thành.', label: 'Xác nhận hoàn thành',
+    action: async () => {
+      if (await mutate(() => tripService.status(id, 'COMPLETED'), 'Đã hoàn thành chuyến đi.')) setConfirm(undefined)
+    },
+  })
 
   return <View style={styles.page}>
     <View style={styles.header}>
@@ -110,43 +171,72 @@ function TripWorkspace({initial,notice}: {initial: TripDetail; notice?: string})
         <Text accessibilityRole="header" style={[styles.headerTitle,fontsReady&&{fontFamily:brandFont.display}]}>{t.title}</Text>
         <Text style={styles.region}>{t.destinations}</Text>
         <Text style={styles.headerCopy}>{dateLabel(t.startDate)} – {dateLabel(t.endDate)} · {duration} ngày {duration-1} đêm · {t.partySize} người</Text>
+        {t.daysUntilDeparture!=null&&<Text style={styles.headerCopy}>Còn {t.daysUntilDeparture} ngày đến lúc khởi hành</Text>}
         <View style={styles.heroActions}>
-          <ActionLink href={{pathname:'/trips/[id]/edit',params:{id}}} label="Chỉnh sửa chuyến đi" />
+          {!t.archived && t.status !== 'CANCELLED' && t.status !== 'COMPLETED' &&
+            <ActionLink href={{pathname:'/trips/[id]/edit',params:{id}}} label="Chỉnh sửa chuyến đi" />}
         </View>
       </ResponsiveContainer>
     </View>
     <ResponsiveContainer style={[ui.page,styles.content]}>
-    <View style={ui.row}>{(['Tổng quan','Lịch trình','Bản đồ','Địa điểm','Thành viên'] as const).map(item=>
+    <View style={ui.row}>{tabs.map(item=>
       <Chip key={item} label={item} active={tab===item} press={()=>setTab(item)} />)}</View>
     {!!noticeText&&<Message>{noticeText}</Message>}
     {!!error&&<Message error>{error}</Message>}
+    {(tab==='Tổng quan'||tab==='Lịch trình')&&<View style={styles.sectionCard}>
+      <Text style={styles.cardTitle}>Tiến độ chuyến đi</Text>
+      <VisitProgress visited={visitedPlaces.length} total={places.length}>
+        <Text style={ui.copy}>Chúc mừng, bạn đã ghé thăm tất cả các điểm trong lịch trình.</Text>
+        {!t.archived && t.status!=='COMPLETED' && t.status!=='CANCELLED' &&
+          <Chip label="Xác nhận hoàn thành" active disabled={busy} press={confirmCompletion} />}
+      </VisitProgress>
+    </View>}
     {tab==='Tổng quan'&&<View style={[ui.stack,width>=950&&styles.dashboardColumns]}>
       <View style={[ui.stack,styles.dashboardMain]}>
-        <View style={styles.sectionCard}><Itinerary data={data} mutate={mutate} busy={busy} confirm={setConfirm} onVisited={setActivityVisited} onFavorite={favoriteUnavailable} /></View>
+        {(todayPlan || nextDayActivity) && <View style={[styles.sectionCard,ui.stack]}>
+          <Text accessibilityRole="header" style={styles.cardTitle}>{todayPlan?'Lịch trình hôm nay':'Hoạt động tiếp theo'}</Text>
+          {nextActivity ? <Text style={ui.copy}>Tiếp theo · {nextActivity.startsAt?.slice(0,5) ?? 'Chưa đặt giờ'} · {nextActivity.title}</Text>
+            : nextDay && nextDayActivity ? <Text style={ui.copy}>{dateLabel(nextDay.travelDate)} · {nextDayActivity.title}</Text>
+            : <Text style={ui.copy}>Không còn hoạt động sắp tới.</Text>}
+          {todayPlan?.activities.map(item=><Text key={item.id} style={ui.small}>{item.startsAt?.slice(0,5) ?? 'Chưa đặt giờ'} · {item.title}</Text>)}
+          {todayPlan?.activities.length===0 && <Text style={ui.copy}>Chưa có hoạt động cho hôm nay.</Text>}
+        </View>}
+        <View style={styles.sectionCard}><Itinerary data={data} mutate={mutate} busy={busy} confirm={setConfirm} onVisited={setActivityVisited} /></View>
         <View style={styles.sectionCard}><TripMap trip={data} /></View>
       </View>
       <View style={[ui.stack,styles.dashboardAside]}>
-        <View style={styles.sectionCard}>
-          <Text style={styles.cardTitle}>Tiến độ chuyến đi</Text>
-          <TripProgress trip={data} />
-        </View>
+        {t.status==='COMPLETED'&&<View style={styles.sectionCard}>
+          <Text style={styles.cardTitle}>Xem lại chuyến đi</Text>
+          {!!visitedPlaces.length&&<Text style={ui.copy}>{visitedPlaces.map(item=>item.placeName||item.title).join(' · ')}</Text>}
+          <View style={ui.row}><Chip label="Xem lịch trình" press={()=>setTab('Lịch trình')} />
+            <ActionLink href="/favorites" label="Địa điểm yêu thích" variant="quiet" />
+            {data.sourceTemplateId && <ActionLink href={{pathname:'/trips/create',params:{template:data.sourceTemplateId}}}
+              label="Tạo chuyến từ mẫu gốc" variant="quiet" />}</View>
+        </View>}
         <View style={styles.sectionCard}>
           <Text style={styles.cardTitle}>Ngân sách mục tiêu</Text>
           <Text style={styles.budgetValue}>{moneyLabel(t.budgetAmount,t.currencyCode)}</Text>
-          <Text style={ui.small}>Đây là ngân sách dự kiến. Theo dõi chi phí thực tế chưa được kết nối trong schema hiện tại.</Text>
+          {data.tripToolsAvailable&&<Chip label="Xem chi tiêu thực tế" press={()=>setTab('Chi tiêu')} />}
           {!!data.partyType&&<SummaryRow label="Nhóm" value={parties[data.partyType]} />}
           {!!data.travelStyle&&<SummaryRow label="Phong cách" value={paces[data.travelStyle]} />}
           {!!data.transportMode&&<SummaryRow label="Di chuyển" value={transports[data.transportMode]} />}
           {!!data.interests.length&&<SummaryRow label="Sở thích" value={data.interests.map(i=>i.name).join(', ')} />}
         </View>
-        <TravelSuggestions area={data.destinations[0]?.name || data.trip.destinations || ''} />
+        {(weatherPoint||destination) && <ActionLink href={{ pathname:'/weather', params: weatherPoint ? { latitude:String(weatherPoint.latitude),
+          longitude:String(weatherPoint.longitude), name:weatherPoint.placeName ?? weatherPoint.title } : {destination} }}
+          label="Thời tiết tại điểm đến" variant="quiet" />}
+        <TravelSuggestions area={destination} />
         {!!data.notes&&<View style={styles.sectionCard}><Text style={styles.cardTitle}>Ghi chú chuyến đi</Text><Text style={ui.copy}>{data.notes}</Text></View>}
         <View style={styles.sectionCard}>
           <Text style={styles.cardTitle}>Quản lý chuyến đi</Text>
-          <View style={ui.row}><Chip label={busy?'Đang gửi…':'Gửi lịch trình tới email'} disabled={busy} press={()=>{void sendEmailConfirmation()}} /></View>
+          <View style={ui.row}><Chip label="Gửi lịch trình tới email" disabled={busy} press={()=>{void sendEmailConfirmation()}} />
+            <Chip label="Sao chép lịch trình" disabled={busy} press={()=>{setCopyError('');setCopyDate(today())}} /></View>
         <View style={ui.row}>{(['DRAFT','PLANNED','IN_PROGRESS','COMPLETED','CANCELLED'] as TripStatus[]).map(value=>
           <Chip key={value} label={statuses[value]} active={t.status===value} disabled={busy}
-            press={()=>{if(t.status!==value)void mutate(()=>tripService.status(id,value),'Đã cập nhật trạng thái.')}} />)}</View>
+            press={()=>{if(t.status!==value) {
+              if(value==='COMPLETED')confirmCompletion()
+              else void mutate(()=>tripService.status(id,value),'Đã cập nhật trạng thái.')
+            }}} />)}</View>
         <View style={[ui.row,ui.divider]}>
           <Chip label={t.archived?'Khôi phục khỏi lưu trữ':'Lưu trữ chuyến đi'} disabled={busy}
             press={()=>{void mutate(()=>tripService.archive(id,!t.archived),t.archived?'Đã khôi phục chuyến đi.':'Đã lưu trữ chuyến đi.')}} />
@@ -160,8 +250,10 @@ function TripWorkspace({initial,notice}: {initial: TripDetail; notice?: string})
         </View>
       </View>
     </View>}
-    {tab==='Lịch trình'&&<Itinerary data={data} mutate={mutate} busy={busy} confirm={setConfirm} onVisited={setActivityVisited} onFavorite={favoriteUnavailable} />}
+    {tab==='Lịch trình'&&<Itinerary data={data} mutate={mutate} busy={busy} confirm={setConfirm} onVisited={setActivityVisited} />}
     {tab==='Bản đồ'&&<TripMap trip={data} />}
+    {tab==='Chi tiêu'&&data.tripToolsAvailable&&<TripSpending trip={id} />}
+    {tab==='Hành lý'&&data.tripToolsAvailable&&<TripPacking trip={id} />}
     {tab==='Địa điểm'&&<View style={ui.stack}>
       <View style={ui.spread}><Text accessibilityRole="header" style={ui.title}>Địa điểm dự kiến</Text>
         <ActionLink href="/explore" label="Tìm địa điểm" variant="quiet" /></View>
@@ -172,7 +264,11 @@ function TripWorkspace({initial,notice}: {initial: TripDetail; notice?: string})
           {!!(place.address||place.region)&&<Text style={ui.copy}>{place.address||place.region}</Text>}
           {place.provider==='geoapify'&&<GeoapifyAttribution place={{attribution:place.attribution,attributionUrl:place.attributionUrl}} />}
         </View>
-        <Chip label={'Bỏ lưu ' + place.name} disabled={busy} press={()=>{void mutate(()=>tripService.removePlace(id,place.id),'Đã bỏ lưu địa điểm.')}} />
+        <View style={ui.row}>
+          {place.provider==='tripmind' ? <FavoriteButton place={{placeId:place.id}} name={place.name} star />
+            : place.externalId && <FavoriteButton place={{externalId:place.externalId}} name={place.name} star />}
+          <Chip label={'Bỏ lưu ' + place.name} disabled={busy} press={()=>{void mutate(()=>tripService.removePlace(id,place.id),'Đã bỏ lưu địa điểm.')}} />
+        </View>
       </View>)}
     </View>}
     {tab==='Thành viên'&&<View style={ui.stack}>
@@ -194,13 +290,26 @@ function TripWorkspace({initial,notice}: {initial: TripDetail; notice?: string})
       <View style={ui.row}><Chip label="Quay lại" press={()=>setConfirm(undefined)} disabled={busy} />
         <Chip danger label={busy?'Đang lưu…':confirm.label} disabled={busy} press={()=>{void confirm.action()}} /></View>
     </Dialog>}
+    {copyDate!==undefined&&<Dialog title="Sao chép lịch trình" close={()=>{if(!busy)setCopyDate(undefined)}}>
+      <DateField label="Ngày bắt đầu chuyến mới" value={copyDate} change={setCopyDate} />
+      {!!copyError&&<Message error>{copyError}</Message>}
+      <View style={ui.row}><Chip label="Hủy" disabled={busy} press={()=>setCopyDate(undefined)} />
+        <Chip label="Tạo bản sao" active disabled={busy||!validDate(copyDate)} press={()=>{void copyTrip()}} /></View>
+    </Dialog>}
     </ResponsiveContainer>
   </View>
 }
 
-function Itinerary({data,mutate,busy,confirm,onVisited,onFavorite}: {
+function localTripClock(timeZone: string) {
+  const parts=new Intl.DateTimeFormat('en-GB',{timeZone,year:'numeric',month:'2-digit',day:'2-digit',
+    hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date())
+  const get=(name: Intl.DateTimeFormatPartTypes)=>parts.find(part=>part.type===name)?.value ?? ''
+  return {date:[get('year'),get('month'),get('day')].join('-'),time:[get('hour'),get('minute')].join(':')}
+}
+
+function Itinerary({data,mutate,busy,confirm,onVisited}: {
   data:TripDetail;mutate:Mutation;busy:boolean;confirm:(c?:Confirmation)=>void
-  onVisited:(dayId:string,activity:Activity,visited:boolean)=>Promise<void>;onFavorite:()=>void
+  onVisited:(dayId:string,activity:Activity,visited:boolean)=>Promise<void>
 }) {
   const {width}=useWindowDimensions()
   const [selected,setSelected]=useState(data.days[0]?.id)
@@ -212,6 +321,11 @@ function Itinerary({data,mutate,busy,confirm,onVisited,onFavorite}: {
   const id=data.trip.id
   const index=data.days.findIndex(d=>d.id===day.id)
   const region=data.destinations.find(r=>r.id===day.regionId)
+  function selectDay(dayId: string) {
+    setSelected(dayId)
+    setEditing(undefined)
+    setDayEditor(false)
+  }
   function order(position:number,delta:number) {
     const ids=day.activities.map(item=>item.id)
     const neighbour=position+delta
@@ -222,13 +336,13 @@ function Itinerary({data,mutate,busy,confirm,onVisited,onFavorite}: {
   return <View style={ui.stack}>
     <View style={ui.spread}><Text accessibilityRole="header" style={ui.title}>Lịch trình từng ngày</Text>
       <View style={ui.row}>
-        <Chip label="Ngày trước" disabled={index<=0} press={()=>{setEditing(undefined);setSelected(data.days[index-1].id)}} />
-        <Chip label="Ngày sau" disabled={index>=data.days.length-1} press={()=>{setEditing(undefined);setSelected(data.days[index+1].id)}} />
+        <Chip label="Ngày trước" disabled={index<=0} press={()=>selectDay(data.days[index-1].id)} />
+        <Chip label="Ngày sau" disabled={index>=data.days.length-1} press={()=>selectDay(data.days[index+1].id)} />
       </View>
     </View>
     <ScrollView horizontal showsHorizontalScrollIndicator contentContainerStyle={styles.days} keyboardShouldPersistTaps="handled">
       {data.days.map((item,n)=><Chip key={item.id} label={'Ngày ' + (n+1) + ' · ' + dateLabel(item.travelDate).slice(0,5)}
-        active={item.id===day.id} press={()=>{setSelected(item.id);setEditing(undefined);setDayEditor(false)}} />)}
+        active={item.id===day.id} press={()=>selectDay(item.id)} />)}
     </ScrollView>
     <View style={ui.panel}>
       <Text style={ui.label}>{day.title||'Ngày '+(index+1)} · {dateLabel(day.travelDate)}</Text>
@@ -245,7 +359,9 @@ function Itinerary({data,mutate,busy,confirm,onVisited,onFavorite}: {
       save={async(input)=>{if(await mutate(()=>tripService.activity(id,day.id,input,editing==='new'?undefined:editing.id),'Đã lưu hoạt động.'))setEditing(undefined)}} />}
     {!day.activities.length&&<Message>Ngày này còn trống. Em có thể nhập hoạt động hoặc thêm địa điểm từ Khám phá.</Message>}
     {day.activities.map((activity,n)=>{
-      const visited=activity.status==='DONE'
+      const trackable=Boolean(activity.placeId||activity.externalPlaceId) && activity.status!=='SKIPPED'
+      const visited=trackable && activity.status==='DONE'
+      const place=activity.placeId ? {placeId:activity.placeId} : activity.externalId ? {externalId:activity.externalId} : null
       const photoDestination=destinationRefFor(data,activity.placeName||activity.title)
       return <View key={activity.id} style={styles.timeline}>
       <Text style={ui.small}>{activity.startsAt&&activity.endsAt?activity.startsAt.slice(0,5)+' – '+activity.endsAt.slice(0,5):'Chưa đặt giờ'}</Text>
@@ -254,9 +370,11 @@ function Itinerary({data,mutate,busy,confirm,onVisited,onFavorite}: {
           style={[styles.activityImage,width>=720?styles.activityImageWide:styles.activityImageCompact]} priority={n===0} />
         <View style={styles.activityBody}>
           <View style={ui.spread}><Text accessibilityRole="header" style={styles.activityTitle}>{activity.title}</Text>
-            {visited&&<Text style={styles.visitedBadge}>Đã tham quan</Text>}</View>
+            {visited&&<Text style={styles.visitedBadge}>Đã ghé thăm</Text>}</View>
+          {visited&&activity.visitedAt&&<Text style={ui.small}>{new Date(activity.visitedAt).toLocaleString('vi-VN')}</Text>}
           {!!activity.placeName&&<View style={ui.row}><AppIcon icon={MapPin} size={15} />
             <Text style={ui.copy}>{activity.placeName}</Text>{!!activity.externalPlaceId&&<GeoapifyAttribution />}</View>}
+          {!!activity.address&&<Text style={ui.small}>{activity.address}</Text>}
           {!!activity.notes&&<Text numberOfLines={2} style={ui.copy}>{activity.notes}</Text>}
           <View style={ui.row}>
             {!!activity.durationMinutes&&<Text style={ui.small}>{activity.durationMinutes} phút</Text>}
@@ -265,19 +383,19 @@ function Itinerary({data,mutate,busy,confirm,onVisited,onFavorite}: {
           </View>
           {activity.overlaps&&<Message error>Có hoạt động trùng giờ trong ngày này.</Message>}
           <View style={ui.row}>
-            <Control accessibilityRole="button" accessibilityLabel="Thêm vào yêu thích" accessibilityHint="Chức năng lưu yêu thích chưa được nối với API và cơ sở dữ liệu."
-              onPress={onFavorite} style={styles.activityIconAction}>
-              <AppIcon icon={Star} color="#C18426" size={18} /><Text style={ui.small}>Yêu thích</Text>
-            </Control>
-            <Control accessibilityRole="button" accessibilityLabel={visited?'Bỏ đánh dấu đã tham quan':'Đánh dấu đã tham quan'}
+            {place&&<FavoriteButton place={place} name={activity.placeName||activity.title} star labeled />}
+            {trackable&&<Control accessibilityRole="button" accessibilityState={{ selected: visited }}
+              disabled={busy||data.trip.status==='CANCELLED'} accessibilityLabel={visited?'Bỏ đánh dấu đã ghé thăm':'Đánh dấu đã ghé thăm'}
               onPress={()=>{void onVisited(day.id,activity,!visited)}} style={[styles.activityIconAction,visited&&styles.activityVisited]}>
               <AppIcon icon={visited?CheckCircle2:Circle} color={visited?'#23734C':colors.mid} size={19} />
-              <Text style={ui.small}>{visited?'Đã tham quan':'Đánh dấu đã đi'}</Text>
-            </Control>
-            <Control accessibilityRole="link" accessibilityLabel="Mở địa điểm trên bản đồ" style={styles.activityIconAction}
-              onPress={()=>{void Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(activity.placeName||activity.title)}`)}}>
+              <Text style={ui.small}>{visited?'Đã ghé thăm':'Đánh dấu đã đi'}</Text>
+            </Control>}
+            {activity.placeName&&<Control accessibilityRole="link" accessibilityLabel="Mở địa điểm trên bản đồ" style={styles.activityIconAction}
+              onPress={()=>{const query=activity.latitude!=null&&activity.longitude!=null
+                ? `${activity.latitude},${activity.longitude}` : activity.address||activity.placeName||''
+                void Linking.openURL(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`)}}>
               <AppIcon icon={MapPin} color={colors.primary} size={18} /><Text style={ui.small}>Bản đồ</Text>
-            </Control>
+            </Control>}
           </View>
         </View>
       </View>
@@ -305,44 +423,12 @@ function Itinerary({data,mutate,busy,confirm,onVisited,onFavorite}: {
   </View>
 }
 
-function activityInput(activity: Activity, status: ActivityInput['status']): ActivityInput {
-  return { title: activity.title, placeId: activity.placeId ?? null, externalPlaceId: activity.externalPlaceId ?? null,
-    startsAt: activity.startsAt ?? null, endsAt: activity.endsAt ?? null, durationMinutes: activity.durationMinutes ?? null,
-    travelMinutes: activity.travelMinutes ?? null, transportMode: activity.transportMode ?? null,
-    estimatedCost: activity.estimatedCost ?? null, currencyCode: activity.currencyCode ?? null,
-    notes: activity.notes ?? null, status }
-}
-
 function destinationRefFor(data: TripDetail, name?: string | null): DestinationRef {
   const label = data.trip.destinations ?? data.destinations[0]?.name ?? ''
   const route = label.split(/\s*(?:→|;|\|)\s*/)[0]
   const parts = route.split(',').map(part => part.trim()).filter(Boolean)
   return { id: data.destinations[0]?.id, name: name || parts[0] || label,
     region: data.destinations[0]?.name || route || null, country: parts.length > 1 ? parts[parts.length - 1] : null }
-}
-
-function TripProgress({trip}:{trip:TripDetail}) {
-  const activities=trip.days.flatMap(day=>day.activities).filter(activity=>activity.status!=='SKIPPED'&&(activity.placeId||activity.externalPlaceId))
-  const visited=activities.filter(activity=>activity.status==='DONE').length
-  const total=activities.length
-  const percent=total?Math.min(100,Math.round(visited/total*100)):0
-  const width=useRef(new Animated.Value(0)).current
-  useEffect(()=>{
-    Animated.timing(width,{toValue:percent,duration:500,useNativeDriver:false}).start()
-  },[percent,width])
-  return <View style={styles.progressCard}>
-    <View style={ui.spread}>
-      <Text style={styles.progressCount}>{visited}/{total} điểm ghé đã tham quan</Text>
-      <Text style={styles.progressPercent}>{percent}%</Text>
-    </View>
-    <View accessibilityRole="progressbar" accessibilityValue={{min:0,max:100,now:percent}} style={styles.progressTrack}>
-      <Animated.View style={[styles.progressFill,{width:width.interpolate({inputRange:[0,100],outputRange:['0%','100%']})}]} />
-    </View>
-    <Text style={ui.small}>{total?`${visited} trên ${total} điểm ghé có liên kết địa điểm`: 'Chưa có điểm ghé liên kết để tính tiến độ.'}</Text>
-    <View style={styles.favoriteUnavailable}><Star size={16} color="#B98431" />
-      <Text style={styles.favoriteCopy}>Trạng thái yêu thích chưa có API/schema để lưu an toàn.</Text>
-    </View>
-  </View>
 }
 
 function DayEditor({day,regions,busy,cancel,save}: {day:Day;regions:TripDetail['destinations'];busy:boolean;cancel:()=>void;save:(id:number,title:string|null)=>Promise<void>}) {
@@ -465,11 +551,4 @@ const styles=StyleSheet.create({
   suggestionImage:{width:112,height:92,flexShrink:0,borderRadius:12,overflow:'hidden'},
   suggestionName:{color:'#25382D',fontSize:14,fontWeight:'700'},
   budgetValue:{fontSize:24,lineHeight:32,color:colors.dark,fontWeight:'800'},
-  progressCard:{gap:space.sm},
-  progressCount:{color:colors.dark,fontWeight:'700',fontSize:14},
-  progressPercent:{color:colors.primary,fontWeight:'800',fontSize:18},
-  progressTrack:{width:'100%',height:11,overflow:'hidden',borderRadius:8,backgroundColor:'#E8ECE8'},
-  progressFill:{height:'100%',borderRadius:8,backgroundColor:'#208454'},
-  favoriteUnavailable:{flexDirection:'row',alignItems:'center',gap:7,paddingTop:space.xs},
-  favoriteCopy:{flex:1,color:colors.secondary,fontSize:12,lineHeight:18},
 })

@@ -1,3 +1,3 @@
-import { UpcomingPage } from '../../../pages/ModulePages'
+import { Redirect } from 'expo-router'
 
-export default function Screen() { return <UpcomingPage name="travel-history" /> }
+export default function Screen() { return <Redirect href={{ pathname: '/trips', params: { filter: 'COMPLETED' } }} /> }

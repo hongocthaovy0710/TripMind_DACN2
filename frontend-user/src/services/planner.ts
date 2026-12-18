@@ -9,6 +9,7 @@ export type PlannerPreferences = {
 export type PlannerCandidate = {
   id: number; name: string; address: string | null; source: 'tripmind' | 'geoapify'; category: string
   latitude: number; longitude: number; attribution: string | null
+  placeId: string | null; externalId: string | null
 }
 export type PlannerBatch = { id: string; expiresAt: string; candidates: PlannerCandidate[]; notices: string[] }
 export type PlannerProposal = {
@@ -25,7 +26,7 @@ export const plannerService = {
   async generate(batchId: string, candidateIds: number[]) {
     return (await api.post<PlannerProposal>(base + '/proposals', { batchId, candidateIds }, { timeout: 45_000 })).data
   },
-  async save(id: string) {
-    return (await api.post<TripDetail>(base + '/proposals/' + encodeURIComponent(id) + '/save')).data
+  async save(id: string, visitedCandidateIds: number[] = []) {
+    return (await api.post<TripDetail>(base + '/proposals/' + encodeURIComponent(id) + '/save', { visitedCandidateIds })).data
   },
 }

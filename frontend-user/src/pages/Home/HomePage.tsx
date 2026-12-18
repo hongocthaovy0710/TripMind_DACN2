@@ -8,6 +8,7 @@ import { AccessibilityInfo, Animated, AppState, Easing, Keyboard, Linking, PanRe
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { AppIcon, Control, ResponsiveContainer } from '../../components/TripUI'
 import { useSession } from '../../features/auth/useSession'
+import { FavoriteButton } from '../../features/catalog/Favorites'
 import { CatalogMessage, EditorialHeading, EditorialLink } from '../../features/catalog/EditorialUI'
 import { DestinationImage } from '../../features/catalog/DestinationImage'
 import { GeoapifyAttribution } from '../../features/catalog/PlaceDetails'
@@ -450,7 +451,7 @@ function DestinationCard({ place, width, priority = false, variant = 'overlay' }
   place: Place; width: number; priority?: boolean; variant?: 'overlay' | 'editorial'
 }) {
   const note = place.seasonalNote || place.description
-  if (variant === 'editorial') return <Link href={{ pathname: '/destinations/[slug]', params: { slug: place.slug } }} asChild>
+  if (variant === 'editorial') return <View style={{ width }}><Link href={{ pathname: '/destinations/[slug]', params: { slug: place.slug } }} asChild>
     <Control accessibilityRole="link" accessibilityLabel={`Xem ${place.name}, ${place.region}`}
       style={StyleSheet.flatten([styles.destinationEditorialCard, { width }])} hoveredStyle={styles.destinationCardHover}>
       <View style={styles.destinationEditorialMedia}>
@@ -471,8 +472,8 @@ function DestinationCard({ place, width, priority = false, variant = 'overlay' }
           <AppIcon icon={ArrowRight} color={editorial.forest} size={16} /></View>
       </View>
     </Control>
-  </Link>
-  return <Link href={{ pathname: '/destinations/[slug]', params: { slug: place.slug } }} asChild>
+  </Link><View style={styles.destinationFavorite}><FavoriteButton place={{ placeId: place.id }} name={place.name} /></View></View>
+  return <View style={{ width }}><Link href={{ pathname: '/destinations/[slug]', params: { slug: place.slug } }} asChild>
     <Control accessibilityRole="link" accessibilityLabel={`Xem ${place.name}, ${place.region}`} style={StyleSheet.flatten([styles.destinationCard, { width }])}
       hoveredStyle={styles.destinationCardHover}>
       <View style={styles.destinationCardMedia}>
@@ -488,7 +489,7 @@ function DestinationCard({ place, width, priority = false, variant = 'overlay' }
         </View>
       </View>
     </Control>
-  </Link>
+  </Link><View style={styles.destinationFavorite}><FavoriteButton place={{ placeId: place.id }} name={place.name} /></View></View>
 }
 
 export default function HomePage() {
@@ -669,6 +670,7 @@ function SectionStatus({ resource, empty }: { resource: ReturnType<typeof useCat
 }
 
 const styles = StyleSheet.create({
+  destinationFavorite: { position: 'absolute', top: space.sm, right: space.sm },
   page: { backgroundColor: editorial.ivory },
   hero: { position: 'relative', overflow: 'hidden', backgroundColor: editorial.ivory },
   heroCopy: { flexGrow: 1, justifyContent: 'center', gap: space.md, alignItems: 'flex-start' },

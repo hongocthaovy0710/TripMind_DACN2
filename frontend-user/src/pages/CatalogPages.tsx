@@ -76,7 +76,10 @@ export function TemplateDetailPage() {
         {!!activity.startsAt && <Text style={styles.copy}>{activity.startsAt.slice(0, 5)}{activity.endsAt ? ` – ${activity.endsAt.slice(0, 5)}` : ''}</Text>}
         <Text style={styles.activityTitle}>{activity.title}</Text>
         {!!activity.notes && <Text style={styles.copy}>{activity.notes}</Text>}
-        {!!activity.placeId && <EditorialLink href={{ pathname: '/destinations/[slug]', params: { slug: activity.placeId } }} label="Xem địa điểm" />}
+        {!!activity.placeId && <>
+          <EditorialLink href={{ pathname: '/destinations/[slug]', params: { slug: activity.placeId } }} label="Xem địa điểm" />
+          <FavoriteButton place={{ placeId: activity.placeId }} name={activity.title} labeled />
+        </>}
       </View>) : <Text style={styles.copy}>Chưa có hoạt động cho ngày này.</Text>}
     </View>) : <CatalogMessage message="Lịch trình chưa có hoạt động chi tiết." />}
     <EditorialLink href="/itinerary-templates" label="Xem các lịch trình khác" />
@@ -114,3 +117,4 @@ const styles = StyleSheet.create({
   pageButton: { borderRadius: 30, borderWidth: 1, borderColor: editorial.sage, padding: space.sm },
   sourceButton: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingVertical: space.sm },
 })
+import { FavoriteButton } from '../features/catalog/Favorites'

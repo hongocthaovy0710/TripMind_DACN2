@@ -6,12 +6,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { Keyboard, ScrollView, StyleSheet, View, useWindowDimensions } from 'react-native'
 import { AppIcon, Control, ResponsiveContainer } from '../components/TripUI'
 import { Text, TextInput, brandFont, useBrandFonts } from '../components/Typography'
+import { useSession } from '../features/auth/useSession'
 import { CatalogMessage, EditorialLink, PlaceStory } from '../features/catalog/EditorialUI'
 import { DestinationImage } from '../features/catalog/DestinationImage'
+import { FavoriteButton } from '../features/catalog/Favorites'
 import { useCatalogResource } from '../features/catalog/useCatalogResource'
 import { GeoapifyAttribution } from '../features/catalog/PlaceDetails'
 import { ExploreResultsMap } from '../features/maps/ExploreResultsMap'
-import { destinationService, externalPlaceService, type ExternalPlace, type PlaceSearch } from '../services/catalog'
+import { destinationService, externalPlaceService, recommendationService, type ExternalPlace, type PlaceSearch } from '../services/catalog'
 import { colors, editorial, fontWeight, space } from '../theme'
 
 const bannerImage = require('../assets/catalog/trang-an.jpg')
@@ -23,6 +25,7 @@ const sortOptions = [
 
 export function ExplorePage() {
   const router = useRouter()
+  const { profile } = useSession()
   const { q } = useLocalSearchParams<{ q?: string }>()
   const term = typeof q === 'string' ? q.trim().slice(0, 120) : ''
   const [draft, setDraft] = useState(term)
@@ -173,6 +176,7 @@ export function ExplorePage() {
       </View>}
     </View>
 
+    {profile && profile.interestIds.length > 0 && <InterestSuggestions key={profile.id} columns={columns} />}
     <View style={styles.results}>
       <View style={styles.sectionHeader}>
         <View style={styles.sectionText}>
@@ -241,6 +245,24 @@ export function ExplorePage() {
   </View>
 }
 
+function InterestSuggestions({ columns }: { columns: number }) {
+  const [enabled, setEnabled] = useState(false)
+  const result = useCatalogResource(enabled ? recommendationService.personalized : null)
+  return <View style={styles.results}>
+    <View style={styles.filterRow}>
+      <ExploreChip label="Gợi ý theo sở thích" expanded={enabled} onPress={() => setEnabled(value => !value)} />
+      {enabled && <EditorialLink href="/profile/edit" label="Đổi sở thích" />}
+    </View>
+    {enabled && result.status === 'loading' && <CatalogMessage message="Đang tải gợi ý…" loading />}
+    {enabled && result.status === 'error' && <CatalogMessage message={result.message} retry={result.retry} />}
+    {enabled && result.status === 'ready' && (result.data.personalized ? <View style={styles.grid}>
+      {result.data.places.map(place => <View key={place.id} style={{ width: (100 / columns) + '%' as `${number}%`, padding: 7 }}>
+        <PlaceStory place={place} height={columns === 1 ? 228 : 212} />
+      </View>)}
+    </View> : <CatalogMessage message="Danh mục TripMind chưa có điểm đến gắn với các sở thích đã chọn." />)}
+  </View>
+}
+
 function ExploreChip({ label, active, expanded, onPress }: { label: string; active?: boolean; expanded?: boolean; onPress: () => void }) {
   return <Control accessibilityRole="button" accessibilityState={{ selected: active, expanded }}
     onPress={onPress} style={[styles.chip, active && styles.chipActive]} hoveredStyle={active ? styles.actionHover : styles.chipHover}>
@@ -251,7 +273,7 @@ function ExploreChip({ label, active, expanded, onPress }: { label: string; acti
 
 function ExternalCard({ place }: { place: ExternalPlace }) {
   const addressParts = place.address?.split(',').map(part => part.trim()).filter(Boolean) ?? []
-  return <Link href={{ pathname: '/destinations/external/[provider]/[externalId]', params: { provider: place.provider, externalId: place.externalId } }} asChild>
+  return <View><Link href={{ pathname: '/destinations/external/[provider]/[externalId]', params: { provider: place.provider, externalId: place.externalId } }} asChild>
     <Control accessibilityRole="link" accessibilityLabel={'Xem ' + place.name} style={styles.externalCard}>
       <DestinationImage destination={{ id: place.externalId, name: place.name, region: place.region || place.address,
         country: addressParts.at(-1), latitude: place.latitude, longitude: place.longitude }} alt={`Ảnh ${place.name}`}
@@ -263,6 +285,8 @@ function ExternalCard({ place }: { place: ExternalPlace }) {
       </View>
     </Control>
   </Link>
+    <View style={styles.externalFavorite}><FavoriteButton place={{ externalId: place.externalId }} name={place.name} /></View>
+  </View>
 }
 
 const styles = StyleSheet.create({
@@ -307,6 +331,7 @@ const styles = StyleSheet.create({
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -7 },
   external: { gap: space.md, backgroundColor: colors.tint, padding: space.md, borderRadius: 8 },
   externalCard: { borderRadius: 5, backgroundColor: editorial.ivory, overflow: 'hidden' },
+  externalFavorite: { position: 'absolute', top: space.xs, right: space.xs },
   placeholder: { height: 118, gap: space.xs, backgroundColor: editorial.sand, alignItems: 'center', justifyContent: 'center' },
   externalCopy: { padding: space.sm, gap: space.xs },
   externalTitleRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space.sm },

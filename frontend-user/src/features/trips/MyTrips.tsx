@@ -1,4 +1,4 @@
-import { useFocusEffect, useRouter } from 'expo-router'
+import { useLocalSearchParams, useRouter } from 'expo-router'
 import { Image } from 'expo-image'
 import { LinearGradient } from 'expo-linear-gradient'
 import { CalendarDays, Plus, Route, Users } from 'lucide-react-native'
@@ -12,25 +12,28 @@ import { useCatalogResource } from '../catalog/useCatalogResource'
 import { tripService, type Summary } from '../../services/trips'
 import { colors, space } from '../../theme'
 import { Chip, dateLabel, Field, moneyLabel, statuses, tripDays, ui } from './TripControls'
+import { VisitProgress } from './VisitProgress'
+import { useScreenRefresh } from '../../hooks/useScreenRefresh'
 
 const filters = [
-  ['ALL','Tất cả'],['DRAFT','Đang lên kế hoạch'],['UPCOMING','Sắp khởi hành'],['IN_PROGRESS','Đang diễn ra'],
-  ['COMPLETED','Đã hoàn thành'],['ARCHIVED','Đã lưu trữ'],
+  ['ALL','Tất cả'],['PLANNING','Đang lên kế hoạch'],['UPCOMING','Sắp tới'],['IN_PROGRESS','Đang diễn ra'],
+  ['COMPLETED','Đã hoàn thành'],['ARCHIVED','Lưu trữ'],
 ]
 const tripsHeroImage = require('../../assets/trips-hero-generated.jpg')
 function tripDestination(trip: Summary): DestinationRef {
   const route = (trip.destinations ?? '').split(/\s*(?:→|;|\|)\s*/)[0]
   const parts = route.split(',').map(part => part.trim()).filter(Boolean)
-  return { name: parts[0] ?? trip.destinations ?? trip.title, region: route || null, country: parts.length > 1 ? parts[parts.length - 1] : null }
+  return { name: parts[0] ?? trip.destinations ?? trip.title, region: route || null, country: trip.countries?.split(',')[0] }
 }
 const tripSections: [Summary['displayStatus'], string][] = [
   ['IN_PROGRESS', 'Đang diễn ra'], ['UPCOMING', 'Sắp khởi hành'], ['DRAFT', 'Đang lên kế hoạch'],
-  ['PLANNED', 'Đã lên kế hoạch'], ['COMPLETED', 'Chuyến đi đã qua'], ['CANCELLED', 'Đã hủy'], ['ARCHIVED', 'Đã lưu trữ'],
+  ['PLANNED', 'Chờ xác nhận'], ['COMPLETED', 'Đã hoàn thành'], ['CANCELLED', 'Đã hủy'], ['ARCHIVED', 'Đã lưu trữ'],
 ]
 export function TripsPage() {
+  const {filter:routeFilter}=useLocalSearchParams<{filter?:string}>()
   const [draft,setDraft]=useState('')
   const [q,setQ]=useState('')
-  const [filter,setFilter]=useState('ALL')
+  const [filter,setFilter]=useState(routeFilter==='COMPLETED'?'COMPLETED':'ALL')
   const [sort,setSort]=useState('updated')
   const [page,setPage]=useState(0)
   const [focus,setFocus]=useState(0)
@@ -38,9 +41,11 @@ export function TripsPage() {
   const compact=width<640
   const cols=width>=1680?5:width>=1280?4:width>=960?3:width>=640?2:1
   const pageSize=cols*3
-  useFocusEffect(useCallback(()=>{setFocus(v=>v+1)},[]))
+  useScreenRefresh(useCallback(()=>{setFocus(v=>v+1)},[]),false)
   const load=useCallback((signal: AbortSignal)=>tripService.list({q,filter,sort,page,size:pageSize},signal),[q,filter,sort,page,pageSize,focus])
   const result=useCatalogResource(load)
+  const statistics=useCatalogResource(useCallback((signal:AbortSignal)=>tripService.statistics(signal),[focus]))
+  useEffect(()=>{if(routeFilter==='COMPLETED'){setFilter('COMPLETED');setPage(0)}},[routeFilter])
   useEffect(()=>{setPage(0)},[pageSize])
   const fontsReady=useBrandFonts()
   function find() {setQ(draft.trim());setPage(0)}
@@ -54,13 +59,24 @@ export function TripsPage() {
           <View style={styles.heroEyebrow}><Route size={17} color={colors.accent} /><Text style={styles.eyebrow}>HÀNH TRÌNH CỦA BẠN</Text></View>
           <Text accessibilityRole="header" style={[styles.heroTitle,fontsReady&&{fontFamily:brandFont.display}]}>Chuyến đi của tôi</Text>
           <Text style={styles.heroDescription}>Mọi kế hoạch, điểm dừng và kỷ niệm du lịch của bạn ở cùng một nơi.</Text>
-          {result.status==='ready'&&<Text style={styles.heroCount}>{result.data.totalElements} chuyến đi trong tài khoản</Text>}
+          {statistics.status==='ready'&&<Text style={styles.heroCount}>{statistics.data.trips} chuyến đi trong tài khoản</Text>}
           <Text style={styles.heroImageCaption}>Ảnh minh họa AI</Text>
         </View>
         <ActionLink href="/trips/create" label="Tạo chuyến đi" icon={Plus} />
       </ResponsiveContainer>
     </View>
     <ResponsiveContainer style={ui.page}>
+    {statistics.status==='ready'&&<View style={[ui.panel,styles.stats]}>
+      {([
+        ['Chuyến đi',statistics.data.trips],['Đã hoàn thành',statistics.data.completed],
+        ['Quốc gia đã ghé',statistics.data.countries],['Địa điểm đã ghé',statistics.data.visitedPlaces],
+        ['Yêu thích',statistics.data.favorites],
+      ] as const).map(([label,value])=><View key={label} style={styles.stat}>
+        <Text style={ui.title}>{value ?? '—'}</Text><Text style={ui.small}>{label}</Text>
+      </View>)}
+    </View>}
+    {statistics.status==='loading'&&<CatalogMessage loading message="Đang tải thống kê du lịch…" />}
+    {statistics.status==='error'&&<CatalogMessage message={statistics.message} retry={statistics.retry} />}
     <View style={ui.panel}>
       <View style={styles.search}>
         <View style={styles.searchField}><Field label="Tìm chuyến đi" value={draft} onChangeText={setDraft}
@@ -113,6 +129,7 @@ function TripCard({trip}: {trip: Summary}) {
       <View style={styles.coverBottom}>
         <Text style={styles.coverEyebrow}>ĐIỂM ĐẾN</Text>
         <Text numberOfLines={2} style={styles.route}>{trip.destinations||'Hành trình cá nhân'}</Text>
+        {!!trip.countries&&<Text style={styles.coverEyebrow}>{trip.countries}</Text>}
       </View>
     </View>
     <View style={styles.cardBody}>
@@ -120,17 +137,22 @@ function TripCard({trip}: {trip: Summary}) {
       <View style={styles.cardMeta}><AppIcon icon={CalendarDays} size={16} color={colors.mid} />
         <Text style={ui.small}>{dateLabel(trip.startDate)} – {dateLabel(trip.endDate)}</Text></View>
       <View style={styles.cardMeta}><AppIcon icon={Users} size={16} color={colors.mid} />
-        <Text style={ui.small}>{trip.partySize} người · {tripDays(trip.startDate,trip.endDate)} ngày</Text></View>
+        <Text style={ui.small}>{trip.partySize} người · {tripDays(trip.startDate,trip.endDate)} ngày{trip.activities != null ? ` · ${trip.activities} hoạt động` : ''}</Text></View>
+      {trip.daysUntilDeparture != null && <Text style={ui.small}>Còn {trip.daysUntilDeparture} ngày đến lúc khởi hành</Text>}
       {trip.budgetAmount!=null&&<Text style={styles.cardBudget}>{moneyLabel(trip.budgetAmount,trip.currencyCode)}</Text>}
+      <VisitProgress visited={trip.visited ?? 0} total={trip.visitable ?? 0} />
       <View style={ui.row}>
         <Chip active label="Xem chi tiết" press={()=>router.push({pathname:'/trips/[id]',params:{id:trip.id}})} />
-        <Chip label="Chỉnh sửa" press={()=>router.push({pathname:'/trips/[id]/edit',params:{id:trip.id}})} />
+        {!trip.archived&&trip.status!=='COMPLETED'&&trip.status!=='CANCELLED'&&
+          <Chip label="Chỉnh sửa" press={()=>router.push({pathname:'/trips/[id]/edit',params:{id:trip.id}})} />}
       </View>
     </View>
   </View>
 }
 const styles=StyleSheet.create({
   root:{flex:1,backgroundColor:colors.background},
+  stats:{flexDirection:'row',flexWrap:'wrap'},
+  stat:{flexGrow:1,minWidth:120,gap:space.xs},
   grid:{flexDirection:'row',flexWrap:'wrap',marginHorizontal:-space.xs},
   tripGroup:{gap:space.xs},
   groupHeading:{flexDirection:'row',alignItems:'center',gap:space.sm,paddingHorizontal:space.xs},

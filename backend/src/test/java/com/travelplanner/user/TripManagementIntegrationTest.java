@@ -3,6 +3,9 @@ package com.travelplanner.user;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.travelplanner.user.dto.response.ExternalPlace;
+import com.travelplanner.user.service.EmailOutboxService;
+import com.travelplanner.user.service.EmailService;
+import com.travelplanner.user.service.TripService;
 import com.travelplanner.user.service.planner.AiProvider;
 import com.travelplanner.user.service.place.PlaceProvider;
 import com.travelplanner.user.service.place.RouteMatrixProvider;
@@ -17,6 +20,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
@@ -33,6 +37,8 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.sql.Connection;
 import java.sql.DriverManager;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -51,6 +57,7 @@ class TripManagementIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcTemplate db;
     @Autowired ObjectMapper json;
+    @Autowired TripService trips;
     @MockitoBean PlaceProvider provider;
     @MockitoBean RoutingProvider routing;
     @MockitoBean RouteMatrixProvider matrix;
@@ -84,6 +91,11 @@ class TripManagementIntegrationTest {
         assertThat(flyway.migrate().migrationsExecuted).isOne();
         assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("005.1");
         assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
+        flyway=Flyway.configure().dataSource(url(),"tripmind_test_migrator",System.getenv("TRIPMIND_PG_IT_MIGRATOR_PASSWORD"))
+                .schemas("tripmind").defaultSchema("tripmind").target("012").load();
+        flyway.migrate();
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("012");
+        assertThat(flyway.validateWithResult().validationSuccessful).isTrue();
     }
 
     @Test
@@ -97,7 +109,7 @@ class TripManagementIntegrationTest {
         try(var c=migrator();var setup=c.createStatement()){
             setup.execute("UPDATE tripmind.places SET latitude=16.075625,longitude=108.246878 WHERE slug='bien-my-khe'");
             try {
-                when(provider.search("","Đà Nẵng","")).thenReturn(List.of(external(EXTERNAL,"Cầu Rồng",new Coordinate(16.0611,108.2282))));
+                when(provider.search("","Đà Nẵng, VN","")).thenReturn(List.of(external(EXTERNAL,"Cầu Rồng",new Coordinate(16.0611,108.2282))));
                 var batch=body(send(post(planner+"/candidates"),owner,prefs,200));
                 assertThat(batch.path("candidates")).hasSize(2);
                 assertThat(batch.at("/candidates/0/source").asText()).isEqualTo("tripmind");
@@ -109,7 +121,8 @@ class TripManagementIntegrationTest {
                 send(post(path),owner,Map.of("batchId",batchId,"candidateIds",List.of(1,999)),400);
                 verifyNoInteractions(ai, matrix);
                 when(matrix.matrix(anyList(),anyList(),eq(Mode.WALK))).thenReturn(List.of(
-                        new RouteMatrixProvider.Cell(1,0,RouteMatrixProvider.Status.AVAILABLE,950.0,91.0)));
+                        new RouteMatrixProvider.Cell(1,0,RouteMatrixProvider.Status.AVAILABLE,950.0,91.0)), List.of(
+                        new RouteMatrixProvider.Cell(0,0,RouteMatrixProvider.Status.AVAILABLE,950.0,91.0)));
                 when(ai.plan(any())).thenReturn(new AiProvider.Layout(List.of(new AiProvider.ProposedDay(1,List.of(1,2)))),
                         new AiProvider.Layout(List.of(new AiProvider.ProposedDay(1,List.of(2,1)))));
                 send(post(path),owner,request,502);
@@ -124,17 +137,201 @@ class TripManagementIntegrationTest {
                 send(post(savePath),owner,null,409);
                 assertThat(db.queryForObject("SELECT count(*) FROM tripmind.trips WHERE title='Lịch trình riêng tư'",Integer.class)).isZero();
                 setup.execute("UPDATE tripmind.places SET latitude=16.075625 WHERE slug='bien-my-khe'");
-                var trip=body(send(post(savePath),owner,null,200));
-                assertThat(body(send(post(savePath),owner,null,200)).at("/trip/id")).isEqualTo(trip.at("/trip/id"));
+                var external=generated.at("/days/0/stops/0/place");
+                when(provider.verify(EXTERNAL)).thenReturn(external(EXTERNAL,"Cầu Rồng",new Coordinate(16.0611,108.2282)));
+                send(put("/api/v1/me/favorites/geoapify/"+external.path("externalId").asText()),owner,Map.of("favorite",true),200);
+                assertThat(body(send(get("/api/v1/me/favorites"),owner,null,200))).hasSize(1);
+                var marked=Map.of("visitedCandidateIds",List.of(external.path("id").asInt()));
+                var trip=body(send(post(savePath),owner,marked,200));
+                assertThat(body(send(post(savePath),owner,marked,200)).at("/trip/id")).isEqualTo(trip.at("/trip/id"));
                 assertThat(trip.at("/days/0/activities")).hasSize(2);
                 assertThat(trip.at("/days/0/activities/0/source").asText()).isEqualTo("AI");
                 assertThat(trip.at("/days/0/activities/0/externalPlaceId").isTextual()).isTrue();
+                assertThat(trip.at("/days/0/activities/0/status").asText()).isEqualTo("DONE");
+                assertThat(trip.at("/days/0/activities/0/visitedAt").isTextual()).isTrue();
+                assertThat(trip.at("/trip/visited").asInt()).isOne();
                 assertThat(trip.at("/days/0/activities/1/travelMinutes").asInt()).isEqualTo(2);
                 send(get(API+"/"+id(trip)),stranger,null,404);
             } finally {
                 setup.execute("UPDATE tripmind.places SET latitude=NULL,longitude=NULL WHERE slug='bien-my-khe'");
             }
         }
+    }
+
+    @Test
+    void expandsPrivateProfileTripBudgetPackingAndCopyWithoutCopyingCompletion() throws Exception {
+        String owner=token(), stranger=token();
+        send(patch("/api/v1/me"),owner,Map.of("phoneNumber","not a phone"),400);
+        send(patch("/api/v1/me"),owner,Map.of("phoneNumber","+12025550123","residence","Hà Nội","preferredLanguage","vi"),200);
+        var profile=body(send(get("/api/v1/me"),owner,null,200));
+        assertThat(profile.path("phoneNumber").asText()).isEqualTo("+12025550123");
+        assertThat(profile.path("joinedAt").isTextual()).isTrue();
+        assertThat(body(send(get("/api/v1/me"),stranger,null,200)).path("phoneNumber").isNull()).isTrue();
+        var interests = db.queryForList("SELECT id::text FROM tripmind.travel_interests WHERE is_active ORDER BY id LIMIT 13",String.class);
+        assertThat(interests).hasSize(13);
+        send(put("/api/v1/me/interests"),owner,Map.of("interestIds",interests),400);
+        assertThat(body(send(put("/api/v1/me/interests"),owner,Map.of("interestIds",interests.subList(0,12)),200))
+                .path("interestIds")).hasSize(12);
+
+        var tripInput=trip("Chuyến thử riêng","2026-12-11","2026-12-11");
+        tripInput.put("budgetAmount",100);
+        var created=body(send(post(API),owner,tripInput,201));
+        var id=id(created);
+        var path=API+"/"+id;
+        var day=created.at("/days/0/id").asText();
+        var place=db.queryForObject("SELECT id FROM tripmind.places WHERE slug='trang-an'",UUID.class);
+        var activity=body(send(post(path(id,day)),owner,Map.of("title","Ghé Tràng An","placeId",place,"status","DONE"),201));
+        assertThat(activity.at("/trip/visited").asInt()).isOne();
+        assertThat(activity.at("/days/0/activities/0/address").asText()).isNotBlank();
+        var map = body(send(get(API+"/visited-places"),owner,null,200));
+        assertThat(map.at("/places/totalElements").asInt()).isOne();
+        assertThat(map.at("/places/items/0/trips/0/id").asText()).isEqualTo(id);
+        assertThat(map.at("/countries/0").asText()).isEqualTo("Việt Nam");
+        assertThat(body(send(get(API+"/visited-places"),stranger,null,200)).at("/places/items")).isEmpty();
+        send(get(API+"/visited-places"),null,null,401);
+        long category=db.queryForObject("SELECT id FROM tripmind.expense_categories WHERE code='FOOD'",Long.class);
+        var expensePath=path+"/expenses/"+UUID.randomUUID();
+        var expense=Map.of("categoryId",category,"description","Bữa trưa","amount","120.50","spentOn","2026-12-11","notes","Ghi chú riêng");
+        send(put(expensePath),owner,expense,200);
+        var spending=body(send(put(expensePath),owner,expense,200));
+        assertThat(spending.path("items")).hasSize(1);
+        assertThat(spending.path("total").asText()).isEqualTo("120.5");
+        assertThat(spending.path("overBudget").asText()).isEqualTo("20.5");
+        assertThat(spending.at("/breakdown/0/percent").asInt()).isEqualTo(100);
+        send(get(path+"/expenses"),stranger,null,404);
+        send(delete(expensePath),stranger,null,404);
+        tripInput.put("version",activity.at("/trip/version").asLong());
+        tripInput.put("currencyCode","USD");
+        send(patch(path),owner,tripInput,409);
+
+        long packingCategory=db.queryForObject("SELECT id FROM tripmind.packing_categories WHERE code='DOCUMENTS'",Long.class);
+        var packingId=UUID.randomUUID();
+        var packing=Map.of("id",packingId,"categoryId",packingCategory,"name","Hộ chiếu","quantity",1);
+        send(post(path+"/packing"),owner,packing,200);
+        send(patch(path+"/packing/"+packingId),stranger,Map.of("packed",true),404);
+        assertThat(body(send(patch(path+"/packing/"+packingId),owner,Map.of("packed",true),200)).at("/items/0/packed").asBoolean()).isTrue();
+
+        var copy=Map.of("startDate","2027-01-01","clientRequestId",UUID.randomUUID());
+        send(post(path+"/copy"),owner,Map.of("startDate","1850-01-01","clientRequestId",UUID.randomUUID()),400);
+        send(post(path+"/copy"),stranger,copy,404);
+        var copied=body(send(post(path+"/copy"),owner,copy,201));
+        assertThat(id(copied)).isNotEqualTo(id);
+        assertThat(copied.at("/trip/status").asText()).isEqualTo("DRAFT");
+        assertThat(copied.at("/days/0/travelDate").asText()).isEqualTo("2027-01-01");
+        assertThat(copied.at("/days/0/activities/0/status").asText()).isEqualTo("PLANNED");
+        assertThat(id(body(send(post(path+"/copy"),owner,copy,201)))).isEqualTo(id(copied));
+        assertThat(body(send(get(API+"/"+id(copied)+"/expenses"),owner,null,200)).path("items")).isEmpty();
+        send(delete(expensePath),owner,null,204);
+        send(delete(path+"/packing/"+packingId),owner,null,204);
+    }
+
+    @Test
+    void scopesFavoritesVisitsAndEmailPreferencesToTheAccount() throws Exception {
+        String owner=token(), stranger=token();
+        String favorites="/api/v1/me/favorites";
+        String email="/api/v1/me/notification-preferences";
+        var place=db.queryForObject("SELECT id FROM tripmind.places WHERE slug='trang-an'",UUID.class);
+        var favorite=Map.of("favorite",true);
+        send(get(favorites),null,null,401);
+        send(put(favorites+"/tripmind/"+place),owner,favorite,200);
+        send(put(favorites+"/tripmind/"+place),owner,favorite,200);
+        assertThat(body(send(get(favorites),owner,null,200))).hasSize(1);
+        assertThat(body(send(get(favorites),stranger,null,200))).isEmpty();
+        send(put(favorites+"/tripmind/"+place),stranger,Map.of("favorite",false),200);
+        assertThat(body(send(get(favorites),owner,null,200))).hasSize(1);
+
+        var data=body(send(post(API),owner,trip("Tham quan thử","2026-12-12","2026-12-12"),201));
+        String trip=id(data);
+        String activityPath=path(trip,data.at("/days/0/id").asText());
+        send(post(activityPath),owner,Map.of("title","Tham quan 1","placeId",place),201);
+        send(post(activityPath),owner,Map.of("title","Tham quan 2","placeId",place),201);
+        data=body(send(post(activityPath),owner,Map.of("title","Nghỉ"),201));
+        var first=data.at("/days/0/activities/0/id").asText();
+        String visit=activityPath+"/"+first+"/visit";
+        send(put(visit),stranger,Map.of("visited",true),404);
+        var visited=body(send(put(visit),owner,Map.of("visited",true),200));
+        assertThat(visited.at("/trip/visitable").asInt()).isEqualTo(2);
+        assertThat(visited.at("/trip/visited").asInt()).isOne();
+        assertThat(visited.at("/days/0/activities/0/visitedAt").isTextual()).isTrue();
+        assertThat(visited.at("/days/0/activities/1/status").asText()).isEqualTo("PLANNED");
+        assertThat(body(send(get(API+"/"+trip),owner,null,200)).at("/trip/visited").asInt()).isOne();
+        assertThat(body(send(get(API+"/statistics"),owner,null,200)).path("visitedPlaces").asInt()).isOne();
+        assertThat(body(send(put(visit),owner,Map.of("visited",false),200)).at("/trip/visited").asInt()).isZero();
+        send(patch(API+"/"+trip+"/status"),owner,Map.of("status","COMPLETED"),200);
+        assertThat(body(send(get(API).param("filter","COMPLETED"),owner,null,200)).path("totalElements").asInt()).isOne();
+
+        var defaults=Map.of("itineraryUpdatesEnabled",false,"travelRemindersEnabled",false,
+                "weatherAlertsEnabled",false,"reviewInvitesEnabled",false);
+        for (String field : List.of("itineraryUpdatesEnabled","travelRemindersEnabled","reviewInvitesEnabled")) {
+            var enabled=new HashMap<>(defaults);
+            enabled.put(field,true);
+            send(put(email),owner,enabled,200);
+            assertThat(body(send(get(email),owner,null,200)).path(field).asBoolean()).isTrue();
+            assertThat(body(send(get(email),stranger,null,200)).path(field).asBoolean()).isFalse();
+            send(put(email),owner,defaults,200);
+            assertThat(body(send(get(email),owner,null,200)).path(field).asBoolean()).isFalse();
+        }
+        send(patch(email),owner,Map.of(),400);
+        send(patch(email),owner,Map.of("travelRemindersEnabled",true),200);
+        var merged=body(send(patch(email),owner,Map.of("reviewInvitesEnabled",true),200));
+        assertThat(merged.path("travelRemindersEnabled").asBoolean()).isTrue();
+        assertThat(merged.path("reviewInvitesEnabled").asBoolean()).isTrue();
+        send(patch(email),owner,Map.of("travelRemindersEnabled",false),200);
+        assertThat(body(send(get(email),owner,null,200)).path("reviewInvitesEnabled").asBoolean()).isTrue();
+        assertThat(body(send(get(email),stranger,null,200)).path("reviewInvitesEnabled").asBoolean()).isFalse();
+        send(put(favorites+"/tripmind/"+place),owner,Map.of("favorite",false),200);
+        assertThat(body(send(get(favorites),owner,null,200))).isEmpty();
+    }
+
+    @Test
+    void schedulesOnlyOptedInJourneyEmailsAndRetriesWithoutAddingDuplicateJobs() throws Exception {
+        String owner=token();
+        var start=LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh")).plusDays(2).toString();
+        var trip=body(send(post(API),owner,trip("Email thử",start,start),201));
+        String id=id(trip);
+        UUID tripId=UUID.fromString(id);
+        send(patch(API+"/"+id+"/status"),owner,Map.of("status","PLANNED"),200);
+        send(put("/api/v1/me/notification-preferences"),owner,Map.of("itineraryUpdatesEnabled",false,
+                "travelRemindersEnabled",true,"weatherAlertsEnabled",false,"reviewInvitesEnabled",true),200);
+
+        var transport=mock(EmailService.class);
+        when(transport.available()).thenReturn(true);
+        var beans=new StaticListableBeanFactory();
+        beans.addBean("jdbc",db);
+        var outbox=new EmailOutboxService(beans.getBeanProvider(JdbcTemplate.class),transport,trips,true,"http://localhost:18081");
+        outbox.scheduleJourneyEmails();
+        outbox.scheduleJourneyEmails();
+        assertThat(db.queryForList("SELECT event_type FROM tripmind.email_outbox WHERE trip_id=? AND status='PENDING'",
+                String.class,tripId)).containsExactlyInAnyOrder("TRIP_REMINDER_24H","TRIP_DEPARTURE");
+
+        send(patch(API+"/"+id+"/status"),owner,Map.of("status","COMPLETED"),200);
+        outbox.scheduleJourneyEmails();
+        outbox.scheduleJourneyEmails();
+        assertThat(db.queryForList("SELECT event_type FROM tripmind.email_outbox WHERE trip_id=? AND status='PENDING'",
+                String.class,tripId)).containsExactlyInAnyOrder("TRIP_THANK_YOU","TRIP_REVIEW_INVITE");
+        var thanks=db.queryForObject("SELECT id FROM tripmind.email_outbox WHERE trip_id=? AND event_type='TRIP_THANK_YOU'",
+                UUID.class,tripId);
+        db.update("""
+            UPDATE tripmind.email_outbox SET available_at=CURRENT_TIMESTAMP,
+                scheduled_for=CURRENT_TIMESTAMP-INTERVAL '1 minute',expires_at=CURRENT_TIMESTAMP+INTERVAL '2 hours'
+            WHERE id=?
+            """,thanks);
+        doThrow(new IllegalStateException("Mock SMTP unavailable")).doNothing()
+                .when(transport).sendTripEvent(eq("TRIP_THANK_YOU"),any(),any());
+        outbox.drain();
+        assertThat(db.queryForObject("SELECT status FROM tripmind.email_outbox WHERE id=?",String.class,thanks)).isEqualTo("PENDING");
+        db.update("UPDATE tripmind.email_outbox SET available_at=CURRENT_TIMESTAMP WHERE id=?",thanks);
+        outbox.drain();
+        outbox.scheduleJourneyEmails();
+        assertThat(db.queryForObject("SELECT status FROM tripmind.email_outbox WHERE id=?",String.class,thanks)).isEqualTo("SENT");
+        assertThat(db.queryForList("SELECT outcome FROM tripmind.email_delivery_attempts WHERE outbox_id=? ORDER BY attempt_number",
+                String.class,thanks)).containsExactly("RETRYABLE_FAILURE","SENT");
+        verify(transport,times(2)).sendTripEvent(eq("TRIP_THANK_YOU"),any(),any());
+        send(put("/api/v1/me/notification-preferences"),owner,Map.of("itineraryUpdatesEnabled",false,
+                "travelRemindersEnabled",true,"weatherAlertsEnabled",false,"reviewInvitesEnabled",false),200);
+        outbox.scheduleJourneyEmails();
+        assertThat(db.queryForObject("SELECT status FROM tripmind.email_outbox WHERE trip_id=? AND event_type='TRIP_REVIEW_INVITE'",
+                String.class,tripId)).isEqualTo("CANCELLED");
     }
 
     @Test
@@ -247,7 +444,7 @@ class TripManagementIntegrationTest {
 
     private ExternalPlace external(String id, String name, Coordinate point) {
         return new ExternalPlace("geoapify",id,name,"Đà Nẵng","Đà Nẵng",point.latitude(),point.longitude(),
-                List.of(),null,null,null,"OpenStreetMap","https://www.openstreetmap.org/copyright");
+                List.of("tourism.sights"),null,null,null,"OpenStreetMap","https://www.openstreetmap.org/copyright","Việt Nam","vn","Asia/Ho_Chi_Minh");
     }
 
     @Test

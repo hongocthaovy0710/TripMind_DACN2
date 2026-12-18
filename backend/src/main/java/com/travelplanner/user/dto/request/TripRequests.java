@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.UUID;
 
 public final class TripRequests {
+    public record VisitChange(@NotNull Boolean visited) {}
+    public record CopyTrip(@NotNull LocalDate startDate, @NotNull UUID clientRequestId) {}
     private TripRequests() {}
 
     public enum Status { DRAFT, PLANNED, IN_PROGRESS, COMPLETED, CANCELLED }
